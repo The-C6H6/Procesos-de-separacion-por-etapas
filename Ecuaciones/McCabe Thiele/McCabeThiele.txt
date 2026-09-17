@@ -1,0 +1,189 @@
+F: Flujo molar en la alimentación
+D: flujo molar en el destilado
+W: flujo molar en el residuo
+zf: fracción mol del componente más volátil en la alimentación
+xD: fracción mol del componente más volátil en el domo
+xW: fracción mol del componente más volátil en el fondo
+tD: temperatura de la corriente de salida del destilado (temp de burbuja)
+tw: temperatura de la corriente de salida del residuo (temp de burbuja)
+tf: temperatura de alimentación
+L: flujo molar del líquido en la zona de enriquecimiento o reflujo
+L’: flujo molar del líquido en la zona de agotamiento
+V: flujo molar del vapor en la zona de enriquecimiento
+V’: flujo molar del vapor en la zona de agotamiento
+R: relación de reflujo
+PM: Peso molecular de sustancia
+recuperado_A = fracción del componente A recuperada en el destilado
+recuperado_B = fracción del componente B recuperada en el fondo
+
+
+
+==LOZE==
+y = (R / (R + 1)) * x + (1 / (R + 1)) * x_D
+m = R / (R + 1)
+b = (1 / (R + 1)) * x_D
+
+m: pendiente
+b: ordenada al origen
+R: relación de reflujo
+x_D: composición del destilado
+
+
+==LOZA==
+y = (L' / V') * x - (W * x_W) / V'
+m = L' / V'
+b = -(W * x_W) / V'
+
+m: pendiente
+b: ordenada al origen
+
+==LA==
+y = (q / (q - 1)) * x - (z_f / (q - 1))
+m = q / (q - 1)
+q = (H_Vf - h_f) / (H_Vf - h_Lf)
+
+m = pendiente de la línea de alimentación
+q = condición térmica de la alimentación
+Hvf : entalpia de la alimentación si fuera vapor saturado
+hf : entalpia real de la alimentación
+hlf : entalpia de la alimentación si fuera líquido saturado
+
+Hvf =𝐶𝑝𝑓*𝑡𝑅@𝑧𝑓 + 𝜆f
+hlf=𝐶𝑝𝑓𝑡𝐵@𝑧𝑓 
+hf= se calcula conforme la condición térmica
+
+
+Condición térmica        | Entalpía               | q
+---------------------------------------------------------
+Líquido subenfriado      | h_f < H_Vf             | q > 1
+Líquido saturado         | h_f = h_lf             | q = 1
+Vapor saturado           | h_f = H_Vf             | q = 0
+Líquido + Vapor (L+V)    | h_lf < h_f < H_Vf      | 0 < q < 1
+Vapor sobrecalentado     | h_f > H_Vf             | q < 0
+
+
+
+== Secuencia de cálculo explicado paso a paso ==
+==Caso 1 ==
+El usuario tiene los datos de 
+F , zF , tF, Rop, xD, xW
+1. El sistema pide al usuario los siguientes datos en un textfield:
+	Sustancias: Debe ser un dropdown con las sustancias disponibles dentro de la base de datos Sqlite 
+	F: Alimentación ---> El usuario puede seleccionar en Kg/h, Kg/s, Kmol/h, Kmol/s por un dropdown. Si se selecciona en Kg el sistema convierte a Kmol por medio de los pesos moleculares de las sustancias y la siguiente formula
+PM_promedio = zf*(PM_A)+(1-zf)*(PM_B)
+F_kmol=F/PM_promedio
+	Zf: Composición de la alimentación 
+	tf: Temperatura de entrada a la columna
+	Rop: relación de reflujo operativo -->Este valor puede estar en terminos de Rmin o de un numero dado por el usuario
+	xD: fracción mol en el domo
+	XW: fracción mol en el fondo
+2. El sistema resuelve el siguiente sistema de ecuaciones 2x2 mediante la siguiente ecuacion:
+Sistema: 
+F = D + W 		(1)
+F*z_f = D*x_D + W*x_W   (2)
+Solución: 
+D = F*(z_f - x_W) / (x_D - x_W)
+W = F - D
+3. El sistema crea un gráfico T vs x,y mediante el mismo método dentro de 
+@\Ecuaciones\NO_IDEAL\NO_IDEAL pero unicamente la gráfica, no buscamos que se genere tabla ni cálculos. 
+y encuentra la temperatura de burbuja y de rocío del sistema mediante:
+Temperatura de Burbuja :
+	X_A= Zf
+	X_B = 1 - X_A
+	(((exp(A_A - B_A / (T[°C] + C_A))*X_A + (exp(A_B - B_B / (T[°C] + C_B))*X_B)/P_T - 1 = 0
+Donde A, B y C son constantes de Antoine para dichas sustancias.
+P_T = 101.325 Kpa
+Obteniendo T mediante from scipy.optimize import brentq
+Temperatura de Rocío :
+	Y_A = Zf
+	Y_B = 1 - Y_A
+	( (Y_A*P_T/ (exp(A_A - B_A / (T[°C] + C_A) ) + (Y_B*P_T/ ( exp(A_B - B_B / (T[°C] + C_B) ) ) - 1 = 0
+Obteniendo T mediante from scipy.optimize import brentq
+Una vez Calculado t_rocio y t_burbuja debe mostrarse en el gráfico T vs X, Y y debe de decír cual es cual
+tambien debe ir una linea que vaya desde (zf, 0) hasta (zf, t_rocio), otra linea que vaya desde (0, t_rocio) hasta (zf, t_rocío) y otra que vaya desde (0, t_burbuja) hasta (zf, t_burbuja)
+4. El sistema realiza los siguientes cálculos 
+	4.1 Cálculo del Cpf:	
+	Ecuación: Cpf = Cp_A*Zf+Cp_B*(1-Zf)
+	los Cp_A y Cp_B serán tomados desde la base de datos de SQlite
+	4.2 Calculo de lambda_f:
+	Ecuación: lambda_f = lambda_A*Zf+lambda_B*(1-Zf)
+	los lambda_A y lambda_B serán tomados desde la base de datos de SQlite.
+	4.3 Cálculo de Hvf:
+	Ecuación: Hvf =Cpf*t_rocio+lambda_f
+	4.4 Cálculo de Hf:
+	Ecuación: Hf = Cpf*tf 
+	4.5 Cálculo de hlf:
+	Ecuación: hlf = Cpf*t_burbuja
+	4.6 Cálculo de q:
+	Ecuación: q = (Hvf-hf)/(Hvf-hlf)
+5. El sistema crea un gráfico x vs y mediante el mismo método dentro de 
+@\Ecuaciones\NO_IDEAL\NO_IDEAL pero unicamente la gráfica, no buscamos que se genere tabla ni cálculos. 
+6. El sistema debe dibujar dentro del gráfico una recta que siga la ecuación de LA:	 y = (q / (q - 1)) * x - (z_f / (q - 1)) Esta será la línea de alimentación.
+7.  El sistema debe dibujar dentro del gráfico una recta que vaya desde 
+(XD, XD) y toque la intersección entre la linea de equilibrio X vs Y y la linea de alimentación. obteniendo la ecuación: Y=m*x+b_Rmin
+donde b_Rmin es la intersección con el eje de las ordenadas de dicha recta; obteniendo así :
+R_min = (x_D / b_Rmin) - 1
+
+8. Cálculo de la relación de reflujo operacional Rop
+
+El usuario podrá indicar Rop de dos maneras mediante un selector:
+
+Modo A: múltiplo de Rmin
+    Ejemplo:
+    Rop = 2 * Rmin
+
+El usuario introduce el factor k:
+    Rop = k * Rmin
+
+Modo B: relación de reflujo directamente
+    El usuario introduce directamente Rop.
+
+
+
+El sistema debe validar siempre:
+    Rop >= Rmin
+Si Rop < Rmin:
+    no se debe continuar con el cálculo de etapas y se debe mostrar
+    un mensaje indicando que la columna no puede operar con una
+    relación de reflujo inferior al reflujo mínimo.
+9. Cálculo de la Línea de Operación de la Zona de Enriquecimiento (LOZE)
+
+Una vez obtenido Rop, calcular:
+
+    m_LOZE = Rop / (Rop + 1)
+    b_LOZE = xD / (Rop + 1)
+
+Por lo tanto:
+
+    y_LOZE = m_LOZE*x + b_LOZE
+
+ 
+
+
+
+
+
+==Caso 2==
+Modo C: Valor recuperado de sustancia A y sustancia B
+El usuario escribe el valor numerico de la relación (D*(XD))/(F*(Zf)) lo que significa el recuperado del componente A en fracción
+El usuario escribe el valor numerico de la relación (W*(1-XW))/(F*(1-Zf)) lo que significa el recuperado del componente B en fracción
+Y resuelve el valor de D y Xd con:
+
+D = F * ((recuperado_A * Zf) + ((1 - recuperado_B) * (1 - Zf)))
+XD = (recuperado_A * Zf) / ((recuperado_A * Zf) + ((1 - recuperado_B) * (1 - Zf)))
+
+Y resuelve el valor de W y Xw con:
+
+W = F * ((recuperado_B * (1 - Zf)) + ((1 - recuperado_B) * Zf))
+XW = ((1 - recuperado_B) * Zf) / ((recuperado_B * (1 - Zf)) + ((1 - recuperado_B) * Zf))
+
+
+
+
+
+
+
+
+
+
+

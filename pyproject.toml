@@ -1,0 +1,31 @@
+[project]
+name = "destilacion-playstore"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Diego Vázquez", email = "C6H6_X@proton.me" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "flet>=1.0.0",
+    "scipy>=1.18.1",
+]
+
+[project.scripts]
+destilacion-playstore = "destilacion_playstore:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "flet-cli>=1.0.0",
+    "flet-desktop>=1.0.0",
+    "flet-web>=1.0.0",
+]
+
+
+[tool.flet.app]
+path = "src"
