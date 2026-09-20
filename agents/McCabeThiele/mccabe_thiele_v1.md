@@ -939,7 +939,7 @@ NET += 1
 Para V1 usar esta convención:
 
 ```text
-- El condensador total NO cuenta como plato teórico.
+- El rehervidor se considera etapa teórica, pero no plato físico de la torre. Para condensador total, usar NPT = NET-1.
 - Cada paso horizontal hacia la curva de equilibrio cuenta como una etapa teórica.
 - El rehervidor se considera una etapa de equilibrio solo si el escalonamiento llega a él bajo esta convención.
 ```
