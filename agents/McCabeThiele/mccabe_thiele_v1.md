@@ -237,7 +237,11 @@ No fijar internamente:
 P = 101.325 kPa
 ```
 
-El textfield para obtener valores de presión debe tener por defecto el valor inicial de 101.325 Kpa pero el usuario puede editarlo libremente. No fijar internamente valor de P = 101.325 kPa
+El `TextField` para ingresar la presión debe tener por defecto el valor
+inicial de `101.325 kPa`, pero el usuario puede editarlo libremente.
+
+No fijar internamente `P = 101.325 kPa`; utilizar siempre el valor
+actual introducido en el `TextField`.
 
 Validar:
 
