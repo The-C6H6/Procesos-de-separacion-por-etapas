@@ -270,9 +270,9 @@ CpV = Cp_A*yA + Cp_B*yB
 lambda_V = lambda_A*yA + lambda_B*yB
 
 hL = CpL*tF
-hV = CpV*tF + lambda_V
+HVf = CpV*tF + lambda_V
 
-hf = (1-beta)*hL + beta*hV
+hf = (1-beta)*hL + beta*HVf
 ```
 
 #### Vapor saturado
@@ -364,6 +364,7 @@ El usuario puede especificarla de dos formas.
 
 ``` text
 Rop = k*Rmin
+k > 1
 ```
 
 ### Rop directo
