@@ -9,7 +9,7 @@ Este archivo funciona como punto de entrada para las instrucciones modulares del
 ## Instrucciones
 
 -   @agents/IDEAL/equilibrio_ideal.md : cálculo de equilibrio ideal, tablas, gráficas y exportaciones.
--   @agents/NO_IDEAL/equilibrio_no_ideal.md`: cálculo de equilibrio no ideal con coeficientes de actividad.
+-   @agents/NO_IDEAL/equilibrio_no_ideal.md : cálculo de equilibrio no ideal con coeficientes de actividad.
 -   @agents/McCabeThiele/mccabe_thiele_v1.md : solver de McCabe--Thiele.
 -   @agents/FUG/FUG.md : solver de Fenkse Underwood Guilland.
 -   @agents/Punto_de_burbuja_Rocio/temperaturas_burbuja_rocio.md : Solver Temperaturas de burbuja y rocío.
