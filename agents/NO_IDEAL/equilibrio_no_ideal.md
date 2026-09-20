@@ -75,6 +75,7 @@ x_A = 0.0 ... 1.0
 
 para x_A = 0 simplemente hacer Y_A=0
 para X_A = 1 simplemente hacer Y_A=1
+Para esos extremos no hacer calculos.
 
 Para cada valor:
 

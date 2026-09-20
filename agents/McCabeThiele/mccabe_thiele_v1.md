@@ -270,7 +270,7 @@ CpV = Cp_A*yA + Cp_B*yB
 lambda_V = lambda_A*yA + lambda_B*yB
 
 hL = CpL*tF
-HVf = CpV*tF + lambda_V
+Hvf = CpV*tF + lambda_V
 
 hf = (1-beta)*hL + beta*HVf
 ```
