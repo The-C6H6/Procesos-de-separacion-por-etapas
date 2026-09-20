@@ -1,432 +1,704 @@
-**#** **Agente modular — Completar FUG: Gilliland + eficiencia de platos + Kirkbride**
+# Agente modular — FUG completo: Fenske + Underwood + Gilliland + eficiencia + Kirkbride
 
-**##** **Contexto obligatorio**
+## Objetivo
 
-Esta fase debe integrarse en el repositorio existente:
+Implementar y consolidar el método FUG multicomponente dentro del proyecto:
 
-\`The-C6H6/FUG-Destilacion\`
+`The-C6H6/Procesos-de-separacion-por-etapas`
 
-Utiliza el servidor MCP de GitHub y revisa antes de modificar código:
+Tomar como referencia funcional el proyecto previo:
 
-\- \`README.md\`
+`The-C6H6/FUG-Destilacion`
 
-\- \`main.py\`
+Antes de modificar código, revisar mediante GitHub MCP, cuando existan:
 
-\- \`composiciones.py\`
+```text
+README.md
+main.py
+composiciones.py
+antoine.py
+ecs_uderwood.py
+UI/acciones.py
+UI/dropdowns.py
+UI/distribucion_pagina.py
+```
 
-\- \`antoine.py\`
+No reescribir el proyecto desde cero.
 
-\- \`ecs_uderwood.py\`
+La implementación debe conservar la lógica ya desarrollada para:
 
-\- \`UI/acciones.py\`
-
-\- \`UI/dropdowns.py\`
-
-\- \`UI/distribucion_pagina.py\`
-
-No reescribas el proyecto desde cero.
-
-El proyecto actual ya implementa una parte del método FUG:
-
-\`\`\`text
-
-Entradas multicomponente
-
-        ↓
-
+```text
+entradas multicomponente
+        ↓
+balances por componente
+        ↓
 Zf[], Xd[], Xw[]
-
-        ↓
-
-Temperaturas de burbuja
-
-        ↓
-
+        ↓
+temperaturas de burbuja
+        ↓
 Ki
-
-        ↓
-
-Volatilidades relativas
-
-        ↓
-
+        ↓
+volatilidades relativas
+        ↓
 Fenske
-
-        ↓
-
+        ↓
 NMET = Nmin
-
-        ↓
-
+        ↓
 Underwood
-
-        ↓
-
+        ↓
 theta
-
-        ↓
-
+        ↓
 Rmin
+```
 
-\`\`\`
+y completar:
 
-Esta fase debe completar:
-
-\`\`\`text
-
+```text
 Rmin + Roperacion
-
-        ↓
-
+        ↓
 Gilliland
-
-        ↓
-
+        ↓
 N teórico a reflujo operacional
-
-        ↓
-
+        ↓
 NPT = N - 1
-
-        ↓
-
-Eficiencia global de platos
-
-        ↓
-
+        ↓
+eficiencia global
+        ↓
 NPR = número de platos reales
-
-        ↓
-
+        ↓
 Kirkbride
+        ↓
+reparto de platos
+        ↓
+posición estimada de alimentación
+```
 
-        ↓
+---
 
-distribución de platos reales entre zonas
+# 1. Naturaleza multicomponente
 
-        ↓
+FUG es un método multicomponente.
 
-posición estimada del plato de alimentación
+No sustituir la estructura actual por variables escalares de McCabe–Thiele como:
 
-\`\`\`
-
-**---**
-
-**#** **1. No usar variables escalares de McCabe–Thiele**
-
-\`FUG-Destilacion\` es multicomponente.
-
-No sustituir la estructura actual por variables escalares como:
-
-\`\`\`text
-
+```text
 F
-
 zF
-
 xD
-
 xW
+```
 
-\`\`\`
+El proyecto debe trabajar con:
 
-El proyecto trabaja con:
-
-\`\`\`text
-
+```text
 alimentado_total
-
 destilado_total
-
 waste_total
 
+Fi[]
+Di[]
+Wi[]
+
 Zf[]
-
 Xd[]
-
 Xw[]
 
 indice_cl
-
 indice_cp
+```
 
-\`\`\`
+y con una representación consistente de cada componente.
 
-y con flujos individuales por componente.
+---
 
-**---**
+# 2. Representación unificada por componente
 
-**#** **2. Cambios necesarios en los resultados actuales**
+Para evitar desalineamientos de índices, mantener cada componente unido a todos sus datos.
 
-**##** **2.1 Guardar NMET como valor numérico**
+Ejemplo conceptual:
 
-Actualmente \`antoine.py\` calcula \`NMET\`, pero el flujo posterior necesita reutilizarlo.
+```python
+componentes = [
+    {
+        "sustancia": nombre,
+        "Fi": Fi,
+        "Di": Di,
+        "Wi": Wi,
+        "Zf": Zf,
+        "Xd": Xd,
+        "Xw": Xw,
+        "Tboil": Tboil,
+        "Ki": Ki,
+        "alpha": alpha,
+    }
+]
+```
 
-Además de generar el texto del procedimiento, guardar:
+La regla obligatoria es:
 
-\`\`\`python
+```text
+índice i = mismo componente en todas las estructuras
+```
 
+No permitir que:
+
+```text
+sustancias[i]
+Fi[i]
+Di[i]
+Wi[i]
+Zf[i]
+Xd[i]
+Xw[i]
+Ki[i]
+alpha[i]
+```
+
+representen sustancias diferentes.
+
+---
+
+# 3. Selección explícita de componentes clave
+
+## 3.1 Regla principal
+
+La aplicación **no debe inferir automáticamente** cuál es el componente clave ligero ni cuál es el componente clave pesado mediante umbrales de composición.
+
+El usuario debe seleccionar explícitamente:
+
+```text
+CL = componente clave ligero
+CP = componente clave pesado
+```
+
+Esta selección será la fuente de verdad para:
+
+```text
+Fenske
+Underwood
+Kirkbride
+```
+
+Gilliland utilizará los resultados derivados previamente y no volverá a seleccionar componentes clave.
+
+---
+
+## 3.2 Interfaz
+
+Después de definir los componentes de la mezcla, mostrar:
+
+```text
+Dropdown: Componente clave ligero (CL)
+Dropdown: Componente clave pesado (CP)
+```
+
+Las opciones deben incluir únicamente los componentes presentes en la mezcla actual.
+
+Ejemplo conceptual:
+
+```python
+ft.Dropdown(
+    label="Componente clave ligero (CL)",
+    options=[
+        ft.dropdown.Option(nombre)
+        for nombre in componentes_seleccionados
+    ],
+)
+
+ft.Dropdown(
+    label="Componente clave pesado (CP)",
+    options=[
+        ft.dropdown.Option(nombre)
+        for nombre in componentes_seleccionados
+    ],
+)
+```
+
+No utilizar `TextField` libre para escribir los nombres.
+
+Esto evita:
+
+```text
+errores ortográficos
+nombres inexistentes
+diferencias de mayúsculas/minúsculas
+selección de componentes fuera de la mezcla
+```
+
+---
+
+## 3.3 Validaciones de CL y CP
+
+Antes de ejecutar Fenske:
+
+```text
+CL seleccionado
+CP seleccionado
+
+CL != CP
+
+CL pertenece a la mezcla
+CP pertenece a la mezcla
+```
+
+Si no se seleccionaron ambos:
+
+```text
+Seleccione el componente clave ligero y el componente clave pesado.
+```
+
+Si:
+
+```text
+CL == CP
+```
+
+mostrar:
+
+```text
+El componente clave ligero y el componente clave pesado deben ser diferentes.
+```
+
+Después de calcular volatilidades, validar además:
+
+```text
+alpha_CL > alpha_CP
+```
+
+o, cuando la referencia sea CP:
+
+```text
+alpha_CL/CP > 1
+```
+
+Si no se cumple:
+
+```text
+El componente seleccionado como clave ligero no es más volátil que el componente clave pesado. Revise la selección.
+```
+
+No intercambiar CL y CP automáticamente.
+
+---
+
+## 3.4 Obtención de índices
+
+Después de seleccionar:
+
+```text
+nombre_cl
+nombre_cp
+```
+
+localizar:
+
+```python
+indice_cl = next(
+    i for i, componente in enumerate(componentes)
+    if componente["sustancia"] == nombre_cl
+)
+
+indice_cp = next(
+    i for i, componente in enumerate(componentes)
+    if componente["sustancia"] == nombre_cp
+)
+```
+
+Validar:
+
+```text
+indice_cl != None
+indice_cp != None
+
+indice_cl != indice_cp
+
+0 <= indice_cl < numero_componentes
+0 <= indice_cp < numero_componentes
+```
+
+Guardar:
+
+```python
+almacen_variables["nombre_cl"] = nombre_cl
+almacen_variables["nombre_cp"] = nombre_cp
+
+almacen_variables["indice_cl"] = indice_cl
+almacen_variables["indice_cp"] = indice_cp
+```
+
+No volver a inferir CL y CP más adelante.
+
+---
+
+## 3.5 Eliminar selección automática anterior
+
+Eliminar o dejar de utilizar lógica equivalente a:
+
+```python
+for i, composicion in enumerate(destilado_individual):
+    if composicion < 0.08:
+        indice_cl = i
+        ...
+        break
+```
+
+o:
+
+```python
+for i, composicion in enumerate(waste_individual):
+    if composicion > 0.08:
+        indice_cp = i
+        ...
+        break
+```
+
+No utilizar:
+
+```text
+0.08
+5 %
+8 %
+```
+
+ni otros límites de recuperación como criterio para identificar CL o CP.
+
+Las especificaciones de recuperación pertenecen al problema de separación; no determinan automáticamente la identidad de los componentes clave.
+
+---
+
+# 4. Corrección obligatoria de índices
+
+Revisar especialmente cualquier lógica como:
+
+```python
+enumerate(..., start=-1)
+```
+
+si el índice resultante se utiliza después para acceder a otras listas.
+
+Preferir índices naturales:
+
+```python
+for i, valor in enumerate(lista):
+    ...
+```
+
+Los índices deben mantener siempre:
+
+```text
+sustancia[i]
+Fi[i]
+Di[i]
+Wi[i]
+Zf[i]
+Xd[i]
+Xw[i]
+Ki[i]
+alpha[i]
+```
+
+sin desplazamientos.
+
+---
+
+# 5. Corrección obligatoria de variables CL y CP
+
+Una vez conocidos:
+
+```text
+indice_cl
+indice_cp
+```
+
+obtener todas las variables directamente desde esos índices.
+
+Ejemplo:
+
+```python
+z_clf = Zf[indice_cl]
+z_cpf = Zf[indice_cp]
+
+x_cld = Xd[indice_cl]
+x_cpd = Xd[indice_cp]
+
+x_clw = Xw[indice_cl]
+x_cpw = Xw[indice_cp]
+
+D_cl = destilado_individual[indice_cl]
+D_cp = destilado_individual[indice_cp]
+
+W_cl = waste_individual[indice_cl]
+W_cp = waste_individual[indice_cp]
+```
+
+La correspondencia correcta es:
+
+```text
+D_cl -> destilado
+D_cp -> destilado
+
+W_cl -> residuo
+W_cp -> residuo
+```
+
+Nunca utilizar:
+
+```python
+D_cp = waste_individual[indice_cp]
+```
+
+Si `D_cp` representa el clave pesado en el destilado, debe provenir de:
+
+```python
+D_cp = destilado_individual[indice_cp]
+```
+
+---
+
+# 6. Componentes no clave
+
+El método debe soportar más de un componente no clave.
+
+Cuando sea necesario recorrerlos:
+
+```python
+for i in range(numero_componentes):
+    if i in (indice_cl, indice_cp):
+        continue
+
+    # procesar componente no clave
+```
+
+No detener el procesamiento después del primer componente no clave cuando la ecuación requiera considerar todos.
+
+---
+
+# 7. Guardar resultados actuales como valores numéricos
+
+## 7.1 NMET
+
+Además del texto de procedimiento:
+
+```python
 almacen_variables["NMET"] = NMET
+```
 
-\`\`\`
+donde:
 
-\`NMET\` será:
-
-\`\`\`text
-
-Nmin
-
-\`\`\`
-
-en la correlación de Gilliland.
+```text
+NMET = Nmin
+```
 
 No volver a calcular Fenske dentro de Gilliland.
 
-**---**
+---
 
-**##** **2.2 Guardar las composiciones y flujos totales**
+## 7.2 Composiciones y flujos
 
-Después de \`calcular_composiciones(...)\`, conservar como datos reutilizables:
+Después de calcular composiciones:
 
-\`\`\`python
-
+```python
 almacen_variables["Zf"] = composiciones["Zf"]
-
 almacen_variables["Xd"] = composiciones["Xd"]
-
 almacen_variables["Xw"] = composiciones["Xw"]
 
 almacen_variables["alimentado_total"] = composiciones["alimentado_total"]
-
 almacen_variables["destilado_total"] = composiciones["destilado_total"]
-
 almacen_variables["waste_total"] = composiciones["waste_total"]
+```
 
-almacen_variables["indice_cl"] = composiciones["indice_cl"]
+Conservar también:
 
-almacen_variables["indice_cp"] = composiciones["indice_cp"]
+```python
+almacen_variables["nombre_cl"] = nombre_cl
+almacen_variables["nombre_cp"] = nombre_cp
+almacen_variables["indice_cl"] = indice_cl
+almacen_variables["indice_cp"] = indice_cp
+```
 
-\`\`\`
+---
 
-Kirkbride debe reutilizar estos valores.
+## 7.3 Rmin
 
-**---**
+La función `R_min(...)` debe devolver el resultado numérico además del procedimiento.
 
-**##** **2.3 Rmin debe devolver también un número**
+Ejemplo:
 
-Actualmente la función \`R_min(...)\` genera principalmente el texto del procedimiento.
-
-Modificarla para devolver:
-
-\`\`\`python
-
-texto_rmin, valor_rmin
-
-\`\`\`
-
-o un resultado estructurado equivalente.
+```python
+texto_rmin, valor_rmin = R_min(...)
+```
 
 Después:
 
-\`\`\`python
-
+```python
 almacen_variables["Rmin"] = valor_rmin
+```
 
-\`\`\`
+No extraer números desde texto formateado.
 
-No extraer el valor numérico desde texto formateado.
+---
 
-**---**
-
-**#** **3. Revisar la lógica actual de componentes clave**
-
-Antes de integrar Kirkbride, revisar \`composiciones.py\`.
-
-Hay que garantizar que:
-
-\`\`\`text
-
-indice_cl
-
-indice_cp
-
-\`\`\`
-
-apunten exactamente al mismo componente en:
-
-\`\`\`text
-
-sustancias
-
-Zf
-
-Xd
-
-Xw
-
-flujos individuales
-
-Ki
-
-volatilidades relativas
-
-\`\`\`
-
-No permitir desalineamientos de índices.
-
-En particular, revisar la lógica de \`enumerate(..., start=-1)\` y cualquier asignación donde una variable de destilado se esté tomando accidentalmente desde \`waste_individual\`.
-
-No cambiar arbitrariamente el criterio químico de selección de CL/CP sin documentarlo, pero sí corregir errores de índices o de listas equivocadas.
-
-**---**
-
-**#** **4. Ordenamiento automático por volatilidad**
+# 8. Ordenamiento automático por volatilidad
 
 Ordenar los componentes:
 
-\`\`\`text
-
+```text
 más volátil -> menos volátil
+```
 
-\`\`\`
-
-a partir de su temperatura de ebullición pura a la presión del sistema.
+a partir de la temperatura de ebullición pura a la presión del sistema.
 
 La ecuación de Antoine utilizada por el proyecto es:
 
-\`\`\`text
-
+```text
 ln(Psat [kPa]) = A - B/(T + C)
+```
 
-\`\`\`
+Para cada componente:
 
-Para cada sustancia:
-
-\`\`\`text
-
+```text
 Psat_i(Tboil_i) = P_sistema
+```
 
-\`\`\`
+por lo tanto:
 
-Por despeje:
-
-\`\`\`text
-
+```text
 Tboil_i = B_i/(A_i - ln(P_sistema)) - C_i
+```
 
-\`\`\`
+Validar:
 
-Validar el denominador y el rango de validez de Antoine.
+```text
+A_i - ln(P_sistema) != 0
+```
 
-**##** **Importante**
+y el rango de validez de Antoine.
 
 Los campos:
 
-\`\`\`text
-
+```text
 t_min
-
 t_max
+```
 
-\`\`\`
-
-de \`antoine.py\` son límites del intervalo de validez de las constantes.
+son límites de validez de Antoine.
 
 No tratarlos como puntos de ebullición.
 
-**##** **Ordenamiento seguro**
+---
 
-Crear una representación unificada por componente:
+## 8.1 Ordenamiento seguro
 
-\`\`\`python
+Ordenar la estructura completa:
 
+```python
 {
-
-    "sustancia": nombre,
-
-    "alimentacion": Fi,
-
-    "destilado": Di,
-
-    "waste": Wi,
-
-    "Tboil": Tboil_i,
-
+    "sustancia": nombre,
+    "Fi": Fi,
+    "Di": Di,
+    "Wi": Wi,
+    "Zf": Zf,
+    "Xd": Xd,
+    "Xw": Xw,
+    "Tboil": Tboil,
 }
+```
 
-\`\`\`
+por:
 
-Ordenar esa colección por:
-
-\`\`\`text
-
+```text
 Tboil ascendente
-
-\`\`\`
+```
 
 No ordenar solamente los nombres.
 
 Después del ordenamiento deben permanecer sincronizados:
 
-\`\`\`text
-
+```text
 sustancia
-
 Fi
-
 Di
-
 Wi
-
-Zf[i]
-
-Xd[i]
-
-Xw[i]
-
-A_i
-
-B_i
-
-C_i
-
+Zf
+Xd
+Xw
+A
+B
+C
 Ki
+alpha
+```
 
-alpha_i
+---
 
-\`\`\`
+## 8.2 Ordenamiento no significa seleccionar claves
 
-**---**
-
-**##** **Corrección obligatoria — Validación de `q`**
-
-La aplicación **no debe rechazar valores de `q` iguales o menores que cero** únicamente por su signo.
-
-En el método FUG, `q` representa la condición térmica de la alimentación.
-
-Casos relevantes:
+Mantener explícitamente:
 
 ```text
-q > 1       → líquido subenfriado
-q = 1       → líquido saturado
-0 < q < 1   → mezcla líquido-vapor
-q = 0       → vapor saturado
-q < 0       → vapor sobrecalentado
+ordenar por volatilidad != seleccionar automáticamente CL y CP
 ```
 
-Por lo tanto, eliminar cualquier validación actual del tipo:
+El ordenamiento puede utilizarse para cálculos y presentación.
 
-```python
-if q <= 0:
-    mostrar_error(...)
-    return
+La identidad de CL y CP siempre debe provenir de los `Dropdown` del usuario.
+
+Después de reordenar, localizar nuevamente `indice_cl` e `indice_cp` mediante:
+
+```text
+nombre_cl
+nombre_cp
 ```
 
-La validación correcta debe comprobar únicamente que `q`:
+No reutilizar índices antiguos si la posición cambió.
 
-- haya sido proporcionado;
-- pueda convertirse correctamente a `float`;
-- sea un número real y finito.
+---
+
+# 9. Cambio de componentes después de seleccionar claves
+
+Si el usuario:
+
+```text
+agrega un componente
+elimina un componente
+cambia una sustancia
+limpia el formulario
+```
+
+actualizar las opciones de CL y CP.
+
+Si la selección previa ya no existe:
+
+```text
+invalidar CL
+invalidar CP
+```
+
+No conservar índices o nombres obsoletos.
+
+---
+
+# 10. Validación de q
+
+La aplicación **no debe rechazar q <= 0 únicamente por su signo**.
+
+Interpretación:
+
+```text
+q > 1       -> líquido subenfriado
+q = 1       -> líquido saturado
+0 < q < 1   -> mezcla líquido-vapor
+q = 0       -> vapor saturado
+q < 0       -> vapor sobrecalentado
+```
+
+Validar únicamente que `q`:
+
+```text
+haya sido proporcionado
+pueda convertirse a float
+sea real y finito
+```
 
 Ejemplo conceptual:
 
@@ -442,458 +714,392 @@ except (ValueError, TypeError):
     return
 ```
 
-### **Prueba obligatoria**
-
-Añadir una prueba con:
+Prueba obligatoria:
 
 ```text
 q = 0
 ```
 
-La aplicación debe:
-
-1. aceptar `q = 0` sin error;
-2. continuar con las ecuaciones de Underwood;
-3. calcular `theta`;
-4. calcular `Rmin`;
-5. continuar con Gilliland si los demás datos son válidos.
-
-**---**
-
-\# 5. Correlación de Gilliland
-
-La correlación que debe implementarse es:
-
-\`\`\`text
-
-Y = (N - Nmin)/(N + 1)
-
-\`\`\`
-
-con:
-
-\`\`\`text
-
-X = (R - Rmin)/(R + 1)
-
-\`\`\`
-
-y la aproximación explícita:
-
-\`\`\`text
-
-Y =
-
-1 - exp(
-
-    ((1 + 54.4\*X)/(11 + 117.2\*X))
-
-    \* ((X - 1)/(X\*\*0.5))
-
-)
-
-\`\`\`
-
-donde:
-
-\`\`\`text
-
-N     = número de etapas teóricas a reflujo operacional
-
-Nmin  = número mínimo de etapas teóricas calculado por Fenske
-
-R     = relación de reflujo operacional
-
-Rmin  = relación de reflujo mínimo calculada por Underwood
-
-\`\`\`
-
-En el proyecto:
-
-\`\`\`text
-
-Nmin = almacen_variables["NMET"]
-
-Rmin = almacen_variables["Rmin"]
-
-\`\`\`
-
-**---**
-
-**#** **6. Entrada nueva necesaria: relación de reflujo operacional**
-
-El repositorio actual calcula \`Rmin\`, pero Gilliland también necesita:
-
-\`\`\`text
-
-R = relación de reflujo operacional
-
-\`\`\`
-
-Añadir a la interfaz una especificación de reflujo operacional.
-
-Soportar al menos una de estas opciones:
-
-\`\`\`text
-
-1\. R directo
-
-2\. múltiplo de Rmin
-
-\`\`\`
-
-Preferiblemente mediante:
-
-\`\`\`text
-
-Dropdown:
-
-\- "R directo"
-
-\- "Múltiplo de Rmin"
-
-TextField:
-
-\- valor correspondiente
-
-\`\`\`
-
-Si se usa múltiplo:
-
-\`\`\`text
-
-R = k_R \* Rmin
-
-\`\`\`
-
-con:
-
-\`\`\`text
-
-k_R > 1
-
-\`\`\`
-
-Para un valor directo:
-
-\`\`\`text
-
-R > Rmin
-
-\`\`\`
-
-No pedir al usuario que vuelva a introducir \`Rmin\`, porque Underwood ya lo calcula.
-
-**---**
-
-**#** **7. Validaciones de Gilliland**
-
-Para una solución finita de Gilliland exigir:
-
-\`\`\`text
-
-R > Rmin
-
-R >= 0
-
-Rmin >= 0
-
-Nmin > 0
-
-\`\`\`
-
-Calcular:
-
-\`\`\`text
-
-X = (R - Rmin)/(R + 1)
-
-\`\`\`
-
-y exigir numéricamente:
-
-\`\`\`text
-
-0 < X < 1
-
-\`\`\`
-
-No evaluar directamente la fórmula cuando:
-
-\`\`\`text
-
-X = 0
-
-\`\`\`
-
-porque aparece:
-
-\`\`\`text
-
-sqrt(X)
-
-\`\`\`
-
-en el denominador.
-
-Interpretación física:
-
-\`\`\`text
-
-R -> Rmin+    => N -> infinito
-
-R -> infinito => N -> Nmin
-
-\`\`\`
-
-Validar además:
-
-\`\`\`text
-
-0 <= Y < 1
-
-\`\`\`
-
-y que todos los resultados sean finitos.
-
-**---**
-
-**#** **8. Despeje de N en Gilliland**
-
-No resolver \`N\` mediante un método iterativo.
-
-Partir de:
-
-\`\`\`text
-
-Y = (N - Nmin)/(N + 1)
-
-\`\`\`
-
-Despejar:
-
-\`\`\`text
-
-Y\*(N + 1) = N - Nmin
-
-Y\*N + Y = N - Nmin
-
-N\*(1 - Y) = Nmin + Y
-
-\`\`\`
-
-por lo tanto:
-
-\`\`\`text
-
-N = (Nmin + Y)/(1 - Y)
-
-\`\`\`
-
-Implementar directamente:
-
-\`\`\`python
-
-N_continuo = (Nmin + Y) / (1 - Y)
-
-\`\`\`
-
-Conservar:
-
-\`\`\`text
-
-N_continuo
-
-\`\`\`
-
-para mostrar el resultado matemático.
-
-Para diseño de número entero de etapas:
-
-\`\`\`python
-
-NET = ceil(N_continuo)
-
-\`\`\`
+Debe permitir:
+
+```text
+Underwood
+theta
+Rmin
+Gilliland
+```
+
+si el resto de datos es válido.
+
+---
+
+# 11. Fenske
+
+Fenske debe utilizar exactamente los CL y CP seleccionados por el usuario.
+
+No volver a buscarlos ni inferirlos.
+
+Usar las variables correspondientes:
+
+```text
+x_CL,D
+x_CP,D
+x_CL,W
+x_CP,W
+alpha_CL/CP
+```
+
+Ejemplo de forma general:
+
+```text
+Nmin =
+ln[
+    (x_CL,D / x_CP,D)
+    *
+    (x_CP,W / x_CL,W)
+]
+/
+ln(alpha_CL/CP)
+```
 
 Guardar:
 
-\`\`\`python
+```python
+almacen_variables["NMET"] = NMET
+```
 
-almacen_variables["X_Gilliland"] = X
+Validar todos los denominadores y argumentos de logaritmos.
 
-almacen_variables["Y_Gilliland"] = Y
+---
 
-almacen_variables["N_continuo"] = N_continuo
+# 12. Underwood
 
-almacen_variables["NET"] = NET
+Underwood debe conservar la misma selección:
 
-almacen_variables["R_operacion"] = R
+```text
+CL
+CP
+```
 
-\`\`\`
+No recalcular ni sustituir los componentes clave.
 
-**---**
+La ecuación debe considerar todos los componentes de la mezcla según la formulación existente del proyecto.
 
-**#** **9. Eficiencia global de platos y número de platos reales**
+Conservar:
 
-Gilliland devuelve un número de **\*\*etapas teóricas\*\*** a reflujo operacional.
+```text
+theta
+Rmin
+```
 
-Para mantener la misma convención utilizada en los problemas de referencia del curso, antes de aplicar la eficiencia se debe descontar una etapa correspondiente al condensador total:
+como valores numéricos.
 
-\`\`\`text
+Guardar:
 
-NPT_continuo = N_continuo - 1
+```python
+almacen_variables["theta"] = theta
+almacen_variables["Rmin"] = Rmin
+```
 
-\`\`\`
+---
 
-Después se aplica la eficiencia global de platos.
+# 13. Correlación de Gilliland
 
-Mantener:
+Utilizar:
 
-\`\`\`text
+```text
+Y = (N - Nmin)/(N + 1)
+```
 
-NMET = etapas teóricas mínimas a reflujo total
+con:
 
-N_continuo = resultado teórico continuo de Gilliland
+```text
+X = (R - Rmin)/(R + 1)
+```
 
-NET = ceil(N_continuo)
+y la aproximación:
 
-NPT_continuo = N_continuo - 1
-
-\`\`\`
-
-\`NET\` puede mostrarse como referencia del resultado entero de Gilliland, pero **\*\*no debe utilizarse para calcular NPR\*\***. Para evitar introducir error por doble redondeo, la eficiencia debe aplicarse sobre \`NPT_continuo\`.
-
-**##** **9.1 Entrada de eficiencia en Flet**
-
-Añadir un \`TextField\` específico para la eficiencia global de platos.
-
-Ejemplo conceptual:
-
-\`\`\`python
-
-ft.TextField(
-
-    label="Eficiencia global de platos (%)",
-
-    hint_text="Ejemplo: 65",
-
-    keyboard_type=ft.KeyboardType.NUMBER,
-
+```text
+Y =
+1 - exp(
+    ((1 + 54.4*X)/(11 + 117.2*X))
+    * ((X - 1)/(X**0.5))
 )
+```
 
-\`\`\`
+donde:
 
-El usuario debe introducir la eficiencia **\*\*en porcentaje\*\***.
+```text
+N     = número de etapas teóricas a reflujo operacional
+Nmin  = número mínimo de etapas calculado por Fenske
+R     = relación de reflujo operacional
+Rmin  = relación de reflujo mínimo calculada por Underwood
+```
 
-Ejemplos válidos:
+En el proyecto:
 
-\`\`\`text
+```text
+Nmin = almacen_variables["NMET"]
+Rmin = almacen_variables["Rmin"]
+```
 
-65   -> 65 %
+---
 
-70   -> 70 %
+# 14. Relación de reflujo operacional
 
-85.5 -> 85.5 %
+Añadir:
 
-100  -> 100 %
+```text
+Dropdown:
+- R directo
+- Múltiplo de Rmin
 
-\`\`\`
+TextField:
+- valor correspondiente
+```
 
-No interpretar \`0.65\` automáticamente como \`65 %\`; la unidad visible del campo debe ser \`%\` para evitar ambigüedad.
+## R directo
 
-**##** **9.2 Validación de eficiencia**
+```text
+R = valor_usuario
+R > Rmin
+```
 
-Antes de continuar:
+## Múltiplo
 
-\`\`\`text
+```text
+R = k_R * Rmin
+k_R > 1
+```
 
-eficiencia_textfield no puede estar vacío
+No pedir `Rmin` nuevamente.
 
-debe convertirse correctamente a float
+---
 
-0 < eficiencia_porcentaje <= 100
+# 15. Validaciones de Gilliland
 
-\`\`\`
+Exigir:
 
-Si no cumple:
+```text
+R > Rmin
+R >= 0
+Rmin >= 0
+Nmin > 0
+```
 
-\- no calcular platos reales;
+Calcular:
 
-\- no ejecutar Kirkbride;
-
-\- mostrar un mensaje de error en Flet;
-
-\- mantener abierta la aplicación.
-
-Ejemplos de mensajes:
-
-\`\`\`text
-
-"Ingrese la eficiencia global de platos."
-
-"La eficiencia debe ser un número válido."
-
-"La eficiencia debe ser mayor que 0 % y menor o igual a 100 %."
-
-\`\`\`
-
-Convertir internamente:
-
-\`\`\`text
-
-eta = eficiencia_porcentaje / 100
-
-\`\`\`
+```text
+X = (R - Rmin)/(R + 1)
+```
 
 y validar:
 
-\`\`\`text
+```text
+0 < X < 1
+```
 
-0 < eta <= 1
+No evaluar la correlación cuando:
 
-\`\`\`
+```text
+X = 0
+```
 
-**##** **9.3 Cálculo de platos teóricos de torre y platos reales**
+porque aparece:
+
+```text
+sqrt(X)
+```
+
+en el denominador.
+
+Interpretación:
+
+```text
+R -> Rmin+    => N -> infinito
+R -> infinito => N -> Nmin
+```
+
+Validar además:
+
+```text
+0 <= Y < 1
+```
+
+y que todos los resultados sean finitos.
+
+---
+
+# 16. Despeje de N en Gilliland
+
+Partir de:
+
+```text
+Y = (N - Nmin)/(N + 1)
+```
+
+Despejar:
+
+```text
+Y*(N + 1) = N - Nmin
+
+Y*N + Y = N - Nmin
+
+N*(1-Y) = Nmin + Y
+
+N = (Nmin + Y)/(1-Y)
+```
+
+Implementar:
+
+```python
+N_continuo = (Nmin + Y) / (1 - Y)
+```
+
+Conservar:
+
+```text
+N_continuo
+```
+
+Para mostrar el resultado entero de Gilliland:
+
+```python
+NET = math.ceil(N_continuo)
+```
+
+Guardar:
+
+```python
+almacen_variables["X_Gilliland"] = X
+almacen_variables["Y_Gilliland"] = Y
+almacen_variables["N_continuo"] = N_continuo
+almacen_variables["NET"] = NET
+almacen_variables["R_operacion"] = R
+```
+
+---
+
+# 17. Eficiencia global de platos
+
+Gilliland devuelve etapas teóricas.
 
 Según la convención de los problemas de referencia:
 
-\`\`\`text
-
+```text
 NPT_continuo = N_continuo - 1
+```
 
-\`\`\`
+Después aplicar la eficiencia global.
 
-donde la resta de \`1\` corresponde al condensador total contado dentro de las etapas teóricas obtenidas con Gilliland, pero no como plato físico de la torre.
+Mantener:
 
-Después:
+```text
+NMET = etapas teóricas mínimas a reflujo total
+N_continuo = resultado continuo de Gilliland
+NET = ceil(N_continuo)
+NPT_continuo = N_continuo - 1
+```
 
-\`\`\`text
+`NET` puede mostrarse como referencia.
+
+No utilizar `NET` para calcular `NPR`.
+
+Aplicar la eficiencia sobre:
+
+```text
+NPT_continuo
+```
+
+para evitar doble redondeo.
+
+---
+
+## 17.1 Entrada de eficiencia
+
+Añadir:
+
+```python
+ft.TextField(
+    label="Eficiencia global de platos (%)",
+    hint_text="Ejemplo: 65",
+    keyboard_type=ft.KeyboardType.NUMBER,
+)
+```
+
+El usuario introduce porcentaje:
+
+```text
+65   -> 65 %
+70   -> 70 %
+85.5 -> 85.5 %
+100  -> 100 %
+```
+
+No interpretar:
+
+```text
+0.65
+```
+
+como `65 %`.
+
+---
+
+## 17.2 Validación
+
+Exigir:
+
+```text
+TextField no vacío
+valor convertible a float
+0 < eficiencia_porcentaje <= 100
+```
+
+Convertir:
+
+```text
+eta = eficiencia_porcentaje / 100
+```
+
+Validar:
+
+```text
+0 < eta <= 1
+```
+
+Si falla:
+
+```text
+no calcular NPR
+no ejecutar Kirkbride
+mostrar error
+mantener la aplicación abierta
+```
+
+---
+
+## 17.3 Platos reales
+
+Calcular:
+
+```text
+NPT_continuo = N_continuo - 1
 
 NPR_continuo = NPT_continuo / eta
 
-\`\`\`
-
-y finalmente:
-
-\`\`\`text
-
 NPR = ceil(NPR_continuo)
-
-\`\`\`
+```
 
 Por lo tanto:
 
-\`\`\`text
+```text
+NPR = ceil((N_continuo - 1)/eta)
+```
 
-NPR = ceil((N_continuo - 1) / eta)
+Ejemplo:
 
-\`\`\`
-
-Ejemplo conceptual:
-
-\`\`\`python
-
+```python
 eta = eficiencia_porcentaje / 100.0
 
 NPT_continuo = N_continuo - 1.0
@@ -901,661 +1107,439 @@ NPT_continuo = N_continuo - 1.0
 NPR_continuo = NPT_continuo / eta
 
 NPR = math.ceil(NPR_continuo)
-
-\`\`\`
+```
 
 Validar:
 
-\`\`\`text
-
+```text
 eta > 0
-
 N_continuo > 1
-
 NPT_continuo > 0
+```
 
-\`\`\`
+Guardar:
 
-**##** **9.4 Resultados almacenados**
-
-Guardar como valores numéricos reutilizables:
-
-\`\`\`python
-
+```python
 almacen_variables["eficiencia_porcentaje"] = eficiencia_porcentaje
-
 almacen_variables["eta"] = eta
-
 almacen_variables["NPT_continuo"] = NPT_continuo
-
 almacen_variables["NPR_continuo"] = NPR_continuo
-
 almacen_variables["NPR"] = NPR
+```
 
-\`\`\`
+---
 
-**##** **9.5 Procedimiento mostrado en la app**
+# 18. Procedimiento de Gilliland y eficiencia
 
-Mostrar un bloque adicional:
+Mostrar:
 
-\`\`\`text
-
-EFICIENCIA GLOBAL DE PLATOS
-
-N teórico continuo de Gilliland = ...
-
-Condensador total:
-
-NPT = N - 1
-
-NPT = ... - 1
-
-NPT = ...
-
-Eficiencia proporcionada por el usuario = ... %
-
-eta = eficiencia / 100
-
-eta = ...
-
-NPR continuo = NPT / eta
-
-NPR continuo = ...
-
-NPR = ceil(NPR continuo)
-
-NPR = ... platos reales
-
-\`\`\`
-
-No ocultar la eficiencia ni utilizar un valor por defecto.
-
-**##** **9.6 Convención**
-
-Para esta fase utilizar la convención de los problemas de referencia:
-
-\`\`\`text
-
-NPT_continuo = N_continuo - 1
-
-\`\`\`
-
-antes de aplicar la eficiencia.
-
-La V1 debe asumir **\*\*una sola eficiencia global uniforme\*\*** para todos los platos de la torre.
-
-No inventar eficiencias diferentes para enriquecimiento y agotamiento.
-
-El cálculo queda:
-
-\`\`\`text
-
-Gilliland
-
-→ N_continuo
-
-→ NPT_continuo = N_continuo - 1
-
-→ eta
-
-→ NPR_continuo = NPT_continuo / eta
-
-→ NPR = ceil(NPR_continuo)
-
-\`\`\`
-
-**---**
-
-**#** **10. Procedimiento de Gilliland mostrado en Flet**
-
-Mostrar un bloque usando el estilo actual de:
-
-\`\`\`text
-
-cuadro_texto(...)
-
-\`\`\`
-
-con un procedimiento similar a:
-
-\`\`\`text
-
+```text
 CORRELACIÓN DE GILLILAND
 
 Nmin = NMET = ...
-
 Rmin = ...
-
 Roperacion = ...
 
 X = (R - Rmin)/(R + 1)
-
 X = ...
 
 Y = 1 - exp[
-
-    ((1 + 54.4X)/(11 + 117.2X))
-
-    \* ((X - 1)/sqrt(X))
-
+    ((1 + 54.4X)/(11 + 117.2X))
+    * ((X - 1)/sqrt(X))
 ]
-
 Y = ...
 
 Y = (N - Nmin)/(N + 1)
 
-Despeje:
-
-N = (Nmin + Y)/(1 - Y)
+N = (Nmin + Y)/(1-Y)
 
 N continuo = ...
-
 NET = ceil(N) = ...
 
-\`\`\`
+EFICIENCIA GLOBAL DE PLATOS
 
-La interfaz debe mostrar el procedimiento y el resultado.
-
-**---**
-
-**#** **11. Kirkbride**
-
-Después de Gilliland, implementar la localización aproximada de la alimentación mediante:
-
-\`\`\`text
-
-NP_ZE / NP_ZA =
-
-[
-
-    (z_CPf / z_CLf)
-
-    \* (x_CLW / x_CPD)^2
-
-    \* (W / D)
-
-]^0.206
-
-\`\`\`
-
-donde:
-
-\`\`\`text
-
-NP_ZE = número de etapas/platos asignados a la zona de enriquecimiento
-
-NP_ZA = número de etapas/platos asignados a la zona de agotamiento
-
-z_CPf = fracción mol del componente clave pesado en alimentación
-
-z_CLf = fracción mol del componente clave ligero en alimentación
-
-x_CLW = fracción mol del componente clave ligero en residuo
-
-x_CPD = fracción mol del componente clave pesado en destilado
-
-W = flujo molar total del residuo
-
-D = flujo molar total del destilado
-
-\`\`\`
-
-**---**
-
-**#** **12. Mapeo de Kirkbride a las variables reales de FUG-Destilacion**
-
-Utilizar directamente:
-
-\`\`\`text
-
-z_CLf = Zf[indice_cl]
-
-z_CPf = Zf[indice_cp]
-
-x_CLW = Xw[indice_cl]
-
-x_CPD = Xd[indice_cp]
-
-W = waste_total
-
-D = destilado_total
-
-\`\`\`
-
-No crear composiciones escalares adicionales de McCabe–Thiele.
-
-**---**
-
-**#** **13. Total de platos utilizado por Kirkbride**
-
-Kirkbride debe ejecutarse después del cálculo de eficiencia.
-
-Utilizar:
-
-\`\`\`text
-
-N_total = NPR
-
-\`\`\`
-
-donde:
-
-\`\`\`text
-
-NPR = número total de platos reales
-
-\`\`\`
-
-La secuencia queda:
-
-\`\`\`text
-
-Fenske     -> Nmin
-
-Underwood  -> Rmin
-
-Gilliland  -> N_continuo / NET
-
-Eficiencia -> NPR
-
-Kirkbride  -> reparto de NPR y posición de alimentación
-
-\`\`\`
-
-Esta decisión asume una **\*\*eficiencia global uniforme\*\*** en ambas zonas de la columna.
-
-Si en el futuro se implementan eficiencias distintas para enriquecimiento y agotamiento, revisar esta distribución porque ya no sería correcto aplicar una única conversión global antes de Kirkbride.
-
-**---**
-
-**#** **14. Factor de Kirkbride**
-
-Definir:
-
-\`\`\`text
-
-K_Kirkbride =
-
-[
-
-    (z_CPf/z_CLf)
-
-    \* (x_CLW/x_CPD)^2
-
-    \* (W/D)
-
-]^0.206
-
-\`\`\`
-
-Validar:
-
-\`\`\`text
-
-z_CLf > 0
-
-x_CPD > 0
-
-D > 0
-
-W >= 0
-
-NPR > 0
-
-\`\`\`
-
-Comprobar también que el argumento de la potencia sea:
-
-\`\`\`text
-
-\>= 0
-
-\`\`\`
-
-y finito.
-
-**---**
-
-**#** **15. Sistema 2x2 de Kirkbride**
-
-Usar:
-
-\`\`\`text
-
-NP_ZE / NP_ZA = K_Kirkbride
-
-\`\`\`
-
-equivalente a:
-
-\`\`\`text
-
-NP_ZE - K_Kirkbride\*NP_ZA = 0
-
-\`\`\`
-
-junto con:
-
-\`\`\`text
-
-NP_ZE + NP_ZA = NPR
-
-\`\`\`
-
-Forma matricial:
-
-\`\`\`text
-
-[ 1   -K ] [ NP_ZE ]   [ 0   ]
-
-[ 1    1 ] [ NP_ZA ] = [ NPR ]
-
-\`\`\`
-
-No es necesario utilizar un solver numérico.
-
-La solución algebraica es:
-
-\`\`\`text
-
-NP_ZA = NPR/(1 + K)
-
-NP_ZE = K\*NPR/(1 + K)
-
-\`\`\`
-
-Conservar los valores continuos:
-
-\`\`\`text
-
-NP_ZE_continuo
-
-NP_ZA_continuo
-
-\`\`\`
-
-**---**
-
-**#** **16. Conversión a número entero de etapas**
-
-No redondear \`NP_ZE\` y \`NP_ZA\` de forma independiente si eso rompe:
-
-\`\`\`text
-
-NP_ZE + NP_ZA = NPR
-
-\`\`\`
-
-Asignar primero una sección y calcular la otra por diferencia.
-
-Ejemplo conceptual:
-
-\`\`\`python
-
-NP_ZE_entero = round_controlado(NP_ZE_continuo)
-
-NP_ZA_entero = NPR - NP_ZE_entero
-
-\`\`\`
-
-Validar:
-
-\`\`\`text
-
-NP_ZE_entero >= 0
-
-NP_ZA_entero >= 1
-
-NP_ZE_entero + NP_ZA_entero == NPR
-
-\`\`\`
-
-Conservar siempre los resultados continuos originales.
-
-**---**
-
-**#** **17. Convención para el plato de alimentación**
-
-Adoptar y mostrar explícitamente esta convención para evitar ambigüedad:
-
-\`\`\`text
-
-\- numerar las etapas/platos desde la parte superior comenzando en 1;
-
-\- NP_ZE_entero representa las etapas estrictamente por encima de la alimentación;
-
-\- NP_ZA_entero representa la alimentación y las etapas de la zona de agotamiento;
-
-\- NP_ZE_entero + NP_ZA_entero = NPR.
-
-\`\`\`
-
-Entonces:
-
-\`\`\`text
-
-plato_alimentacion_desde_arriba = NP_ZE_entero + 1
-
-\`\`\`
-
-Mostrar también:
-
-\`\`\`text
-
-plato_alimentacion_desde_abajo = NP_ZA_entero
-
-\`\`\`
-
-Esta convención debe estar visible en el procedimiento.
-
-No añadir o quitar etapas por condensador/reboiler sin definir antes cómo se cuentan en \`NET\`.
-
-**---**
-
-**#** **18. Procedimiento de Kirkbride mostrado en Flet**
-
-Mostrar:
-
-\`\`\`text
-
-LOCALIZACIÓN DE ALIMENTACIÓN — KIRKBRIDE
-
-Clave ligero: ...
-
-Clave pesado: ...
-
-z_CLf = Zf[indice_cl] = ...
-
-z_CPf = Zf[indice_cp] = ...
-
-x_CLW = Xw[indice_cl] = ...
-
-x_CPD = Xd[indice_cp] = ...
-
-W = waste_total = ...
-
-D = destilado_total = ...
-
-NET = ...
+NPT continuo = N continuo - 1
+NPT continuo = ...
 
 Eficiencia = ... %
 
+eta = eficiencia / 100
+eta = ...
+
+NPR continuo = NPT continuo / eta
+NPR continuo = ...
+
+NPR = ceil(NPR continuo)
 NPR = ... platos reales
+```
+
+No ocultar la eficiencia.
+
+No utilizar una eficiencia por defecto.
+
+---
+
+# 19. Kirkbride
+
+Después de Gilliland y eficiencia, implementar:
+
+```text
+NP_ZE / NP_ZA =
+
+[
+    (z_CPf / z_CLf)
+    * (x_CLW / x_CPD)^2
+    * (W / D)
+]^0.206
+```
+
+donde:
+
+```text
+NP_ZE = platos asignados a zona de enriquecimiento
+NP_ZA = platos asignados a zona de agotamiento
+
+z_CPf = fracción mol de CP en alimentación
+z_CLf = fracción mol de CL en alimentación
+
+x_CLW = fracción mol de CL en residuo
+x_CPD = fracción mol de CP en destilado
+
+W = flujo molar total de residuo
+D = flujo molar total de destilado
+```
+
+---
+
+# 20. Mapeo de Kirkbride
+
+Utilizar exactamente los CL y CP seleccionados por el usuario:
+
+```text
+z_CLf = Zf[indice_cl]
+z_CPf = Zf[indice_cp]
+
+x_CLW = Xw[indice_cl]
+x_CPD = Xd[indice_cp]
+
+W = waste_total
+D = destilado_total
+```
+
+No volver a identificar componentes clave dentro de Kirkbride.
+
+---
+
+# 21. Total de platos de Kirkbride
+
+Ejecutar Kirkbride después de eficiencia:
+
+```text
+N_total = NPR
+```
+
+Secuencia:
+
+```text
+Fenske     -> Nmin
+Underwood  -> Rmin
+Gilliland  -> N_continuo / NET
+Eficiencia -> NPR
+Kirkbride  -> distribución y alimentación
+```
+
+Esta V1 utiliza una sola eficiencia global uniforme.
+
+---
+
+# 22. Factor de Kirkbride
+
+Definir:
+
+```text
+K_Kirkbride =
+
+[
+    (z_CPf/z_CLf)
+    * (x_CLW/x_CPD)^2
+    * (W/D)
+]^0.206
+```
+
+Validar:
+
+```text
+z_CLf > 0
+x_CPD > 0
+D > 0
+W >= 0
+NPR > 0
+```
+
+Comprobar que el argumento de la potencia sea:
+
+```text
+>= 0
+```
+
+y finito.
+
+---
+
+# 23. Sistema 2x2 de Kirkbride
+
+Usar:
+
+```text
+NP_ZE / NP_ZA = K_Kirkbride
+```
+
+equivalente a:
+
+```text
+NP_ZE - K_Kirkbride*NP_ZA = 0
+```
+
+con:
+
+```text
+NP_ZE + NP_ZA = NPR
+```
+
+Forma matricial:
+
+```text
+[ 1   -K ] [ NP_ZE ]   [ 0   ]
+[ 1    1 ] [ NP_ZA ] = [ NPR ]
+```
+
+La solución algebraica es:
+
+```text
+NP_ZA = NPR/(1+K)
+
+NP_ZE = K*NPR/(1+K)
+```
+
+Guardar:
+
+```text
+NP_ZE_continuo
+NP_ZA_continuo
+```
+
+---
+
+# 24. Conversión entera de Kirkbride
+
+No redondear ambas zonas independientemente si eso rompe:
+
+```text
+NP_ZE + NP_ZA = NPR
+```
+
+Ejemplo:
+
+```python
+NP_ZE_entero = round_controlado(NP_ZE_continuo)
+
+NP_ZA_entero = NPR - NP_ZE_entero
+```
+
+Validar:
+
+```text
+NP_ZE_entero >= 0
+NP_ZA_entero >= 1
+
+NP_ZE_entero + NP_ZA_entero == NPR
+```
+
+Conservar también los valores continuos.
+
+---
+
+# 25. Plato de alimentación
+
+Adoptar:
+
+```text
+los platos se numeran desde arriba comenzando en 1
+
+NP_ZE_entero = platos estrictamente por encima de alimentación
+
+NP_ZA_entero = alimentación + zona de agotamiento
+
+NP_ZE_entero + NP_ZA_entero = NPR
+```
+
+Entonces:
+
+```text
+plato_alimentacion_desde_arriba =
+    NP_ZE_entero + 1
+```
+
+y:
+
+```text
+plato_alimentacion_desde_abajo =
+    NP_ZA_entero
+```
+
+Mostrar esta convención en el procedimiento.
+
+---
+
+# 26. Procedimiento de Kirkbride
+
+Mostrar:
+
+```text
+LOCALIZACIÓN DE ALIMENTACIÓN — KIRKBRIDE
+
+Clave ligero: ...
+Clave pesado: ...
+
+z_CLf = ...
+z_CPf = ...
+
+x_CLW = ...
+x_CPD = ...
+
+W = ...
+D = ...
+
+NET = ...
+Eficiencia = ... %
+NPR = ...
 
 K =
-
-[(z_CPf/z_CLf)\*(x_CLW/x_CPD)^2\*(W/D)]^0.206
+[(z_CPf/z_CLf)*(x_CLW/x_CPD)^2*(W/D)]^0.206
 
 K = ...
 
-Sistema 2x2:
+Sistema:
 
-NP_ZE - K\*NP_ZA = 0
-
+NP_ZE - K*NP_ZA = 0
 NP_ZE + NP_ZA = NPR
 
 Resultado continuo:
 
 NP_ZE = ...
-
 NP_ZA = ...
 
 Resultado entero:
 
 NP_ZE = ...
-
 NP_ZA = ...
 
-Plato de alimentación desde arriba = NP_ZE + 1 = ...
+Plato de alimentación desde arriba = ...
+Plato de alimentación desde abajo = ...
+```
 
-Plato de alimentación desde abajo = NP_ZA = ...
+---
 
-\`\`\`
-
-**---**
-
-**#** **19. Arquitectura recomendada**
+# 27. Arquitectura
 
 No implementar Gilliland ni Kirkbride directamente dentro de callbacks Flet.
 
 Crear funciones matemáticas independientes.
 
-Ejemplo conceptual:
+Ejemplo:
 
-\`\`\`python
-
+```python
 def calcular_gilliland(nmin, rmin, r_operacion):
+    ...
+```
 
-    ...
-
-\`\`\`
-
-y:
-
-\`\`\`python
-
+```python
 def calcular_kirkbride(
-
-    Zf,
-
-    Xd,
-
-    Xw,
-
-    indice_cl,
-
-    indice_cp,
-
-    destilado_total,
-
-    waste_total,
-
-    npr,
-
+    Zf,
+    Xd,
+    Xw,
+    indice_cl,
+    indice_cp,
+    destilado_total,
+    waste_total,
+    npr,
 ):
+    ...
+```
 
-    ...
+La UI debe limitarse a:
 
-\`\`\`
+```text
+leer
+↓
+validar
+↓
+llamar solver
+↓
+guardar resultado
+↓
+formatear procedimiento
+↓
+mostrar
+```
 
-Cada función debe devolver datos numéricos estructurados.
+---
 
-La UI únicamente debe:
+# 28. Almacenamiento de resultados
 
-\`\`\`text
+Mantener disponibles:
 
-leer valores
-
-→ llamar función
-
-→ guardar resultado
-
-→ formatear procedimiento
-
-→ mostrar resultado
-
-\`\`\`
-
-**---**
-
-**#** **20. Almacenamiento de resultados**
-
-Ampliar \`almacen_variables\` con valores numéricos reutilizables:
-
-\`\`\`python
-
+```python
 almacen_variables["Zf"]
-
 almacen_variables["Xd"]
-
 almacen_variables["Xw"]
 
 almacen_variables["alimentado_total"]
-
 almacen_variables["destilado_total"]
-
 almacen_variables["waste_total"]
 
-almacen_variables["indice_cl"]
+almacen_variables["nombre_cl"]
+almacen_variables["nombre_cp"]
 
+almacen_variables["indice_cl"]
 almacen_variables["indice_cp"]
 
 almacen_variables["volatilidad_relativa"]
-
 almacen_variables["alfa_clcp"]
 
 almacen_variables["NMET"]
 
 almacen_variables["theta"]
-
 almacen_variables["Rmin"]
 
 almacen_variables["R_operacion"]
 
 almacen_variables["X_Gilliland"]
-
 almacen_variables["Y_Gilliland"]
 
 almacen_variables["N_continuo"]
-
 almacen_variables["NET"]
 
 almacen_variables["eficiencia_porcentaje"]
-
 almacen_variables["eta"]
 
 almacen_variables["NPT_continuo"]
 
 almacen_variables["NPR_continuo"]
-
 almacen_variables["NPR"]
 
 almacen_variables["kirkbride"]
+```
 
-\`\`\`
+No es obligatorio conservar un diccionario global si puede sustituirse posteriormente por una estructura más limpia.
 
-No es obligatorio mantener un diccionario global a largo plazo si una refactorización más limpia es posible.
+---
 
-**---**
-
-**#** **21. Validaciones adicionales del proyecto**
-
-Además de Gilliland y Kirkbride, implementar las mejoras ya señaladas por el \`README.md\`:
-
-\- evitar divisiones entre cero;
-
-\- manejo explícito de ausencia de convergencia;
-
-\- pruebas unitarias;
-
-\- exportación de resultados;
-
-\- ordenamiento de sustancias por volatilidad.
+# 29. Validaciones numéricas adicionales
 
 Validar especialmente:
 
-\`\`\`text
-
+```text
 x / total
 
 Ki_i / Ki_CP
@@ -1581,31 +1565,48 @@ z_CPf / z_CLf
 x_CLW / x_CPD
 
 W / D
+```
 
-\`\`\`
+Evitar divisiones por cero.
 
-**---**
+Manejar explícitamente ausencia de convergencia.
 
-**#** **22. Pruebas unitarias**
+No mostrar traceback técnico al usuario.
+
+---
+
+# 30. Pruebas unitarias
 
 Crear pruebas para:
 
-\`\`\`text
-
+```text
 composiciones
-
 balances
 
+selección explícita CL
+selección explícita CP
+
+CL != CP
+
+CL más volátil que CP
+
+sincronización de índices
+
+D_cl desde destilado
+D_cp desde destilado
+W_cl desde residuo
+W_cp desde residuo
+
+múltiples componentes no clave
+
+ordenamiento sin desalinear datos
+
 Antoine
-
 Tboil puro
-
-ordenamiento por volatilidad
 
 temperaturas de burbuja
 
 Ki
-
 volatilidades relativas
 
 Fenske / NMET
@@ -1613,6 +1614,8 @@ Fenske / NMET
 Underwood / theta
 
 Rmin
+
+q = 0
 
 Gilliland
 
@@ -1623,13 +1626,11 @@ NPR
 Kirkbride
 
 posición de alimentación
+```
 
-\`\`\`
+Para Gilliland verificar:
 
-Para Gilliland verificar al menos:
-
-\`\`\`text
-
+```text
 R > Rmin
 
 0 < X < 1
@@ -1637,50 +1638,47 @@ R > Rmin
 0 <= Y < 1
 
 N >= Nmin
+```
 
-\`\`\`
+y:
 
-y los comportamientos límite:
-
-\`\`\`text
-
+```text
 R cercano a Rmin -> N muy grande
 
 R muy grande -> N se aproxima a Nmin
+```
 
-\`\`\`
-
-Para eficiencia verificar:
+Para eficiencia:
 
 ```text
 0 < eficiencia_porcentaje <= 100
+
 0 < eta <= 1
 
 NPT_continuo = N_continuo - 1
+
 NPR_continuo = NPT_continuo / eta
+
 NPR = ceil(NPR_continuo)
 
 NPR >= ceil(NPT_continuo)
 ```
 
-Para Kirkbride verificar:
+Para Kirkbride:
 
-\`\`\`text
-
+```text
 NP_ZE + NP_ZA = NPR
+```
 
-\`\`\`
+en los resultados continuo y entero.
 
-tanto en resultado continuo como en la asignación entera.
+---
 
-**---**
+# 31. Exportación
 
-**#** **23. Exportación**
+La exportación debe incluir, cuando existan:
 
-La exportación debe incluir, cuando estén disponibles:
-
-\`\`\`text
-
+```text
 componentes ordenados
 
 presión
@@ -1688,14 +1686,11 @@ presión
 flujos por componente
 
 Zf
-
 Xd
-
 Xw
 
-CL
-
-CP
+CL seleccionado
+CP seleccionado
 
 temperaturas de burbuja
 
@@ -1732,77 +1727,107 @@ NPR
 K de Kirkbride
 
 NP_ZE
-
 NP_ZA
 
 plato de alimentación
+```
 
-\`\`\`
+No volver a ejecutar los cálculos para exportar.
 
-No volver a ejecutar cálculos para exportar.
+Reutilizar los resultados ya calculados.
 
-**---**
+---
 
-**#** **24. Resultado esperado**
+# 32. Resultado esperado
 
-Al finalizar esta fase:
+El flujo final de FUG debe quedar:
 
-\`\`\`text
-
+```text
+Usuario introduce componentes y flujos
+        ↓
+balances
+        ↓
+Zf / Xd / Xw
+        ↓
+ordenamiento por volatilidad
+        ↓
+usuario selecciona CL
+        ↓
+usuario selecciona CP
+        ↓
+validación CL != CP
+        ↓
+validación CL más volátil que CP
+        ↓
+guardar indice_cl / indice_cp
+        ↓
+temperaturas de burbuja
+        ↓
+Ki
+        ↓
+volatilidades relativas
+        ↓
 Fenske
-
-  ↓
-
-NMET
-
-  ↓
-
+        ↓
+NMET = Nmin
+        ↓
 Underwood
-
-  ↓
-
+        ↓
+theta
+        ↓
 Rmin
-
-  ↓
-
+        ↓
 R operacional
-
-  ↓
-
+        ↓
 Gilliland
-
-  ↓
-
+        ↓
 N continuo / NET
-
-  ↓
-
+        ↓
 NPT = N - 1
-
-  ↓
-
-Eficiencia global de platos
-
-  ↓
-
+        ↓
+eficiencia global
+        ↓
 NPR
-
-  ↓
-
+        ↓
 Kirkbride
-
-  ↓
-
+        ↓
 NP_ZE / NP_ZA
-
-  ↓
-
+        ↓
 plato de alimentación
+        ↓
+procedimiento
+        ↓
+exportación
+```
 
-\`\`\`
+---
 
-El proyecto debe conservar su naturaleza multicomponente y reutilizar los resultados ya calculados.
+# Regla final
 
-Gilliland debe completar realmente la parte \`G\` del método FUG.
+La selección de:
 
-Kirkbride debe ejecutarse después de Gilliland y del cálculo de eficiencia, utilizando \`NPR\` y las composiciones multicomponente reales del repositorio.
+```text
+CL
+CP
+```
+
+debe realizarla explícitamente el usuario.
+
+La aplicación debe:
+
+```text
+validar
+localizar
+guardar
+reutilizar
+```
+
+esa selección.
+
+No volver a inferir componentes clave mediante umbrales de composición.
+
+Fenske, Underwood y Kirkbride deben utilizar exactamente la misma identidad de CL y CP durante todo el cálculo.
+
+Gilliland debe reutilizar los resultados numéricos previos sin reidentificar componentes.
+
+El proyecto debe conservar su naturaleza multicomponente y no duplicar cálculos ya realizados.
