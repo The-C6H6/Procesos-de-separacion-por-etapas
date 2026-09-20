@@ -85,6 +85,7 @@ Rop
 LOZE
 LOZA
 número de etapas teóricas
+número de platos teóricos físicos
 plato de alimentación
 gráfica McCabe–Thiele
 procedimiento
@@ -231,17 +232,21 @@ La presión debe ser una entrada explícita:
 P [kPa]
 ```
 
+El `TextField` para ingresar la presión debe tener por defecto el valor inicial de:
+
+```text
+101.325 kPa
+```
+
+pero el usuario puede editarlo libremente.
+
 No fijar internamente:
 
 ```text
 P = 101.325 kPa
 ```
 
-El `TextField` para ingresar la presión debe tener por defecto el valor
-inicial de `101.325 kPa`, pero el usuario puede editarlo libremente.
-
-No fijar internamente `P = 101.325 kPa`; utilizar siempre el valor
-actual introducido en el `TextField`.
+Utilizar siempre el valor actual introducido en el `TextField`.
 
 Validar:
 
@@ -467,13 +472,21 @@ hlf = Cpf*t_burbuja
 
 # 18. Hvf
 
+Definir primero la capacidad calorífica de la alimentación en fase vapor:
+
+```text
+Cpvf = CpV_A*zF + CpV_B*(1-zF)
+```
+
+Obtener `CpV_A` y `CpV_B` desde SQLite.
+
 Usar como referencia de vapor saturado:
 
 ```text
-Hvf = Cpf*t_rocio + lambda_f
+Hvf = Cpvf*t_rocio + lambda_f
 ```
 
-`Hvf` debe conservar su significado.
+`Hvf` debe conservar su significado durante todo el cálculo.
 
 **No sobrescribir `Hvf` durante el flash.**
 
@@ -541,11 +554,32 @@ Después:
 
 ```text
 xA = zF/(1 + beta*(K_A-1))
-xB = 1-xA
+xB = (1-zF)/(1 + beta*(K_B-1))
 
 yA = K_A*xA
-yB = 1-yA
+yB = K_B*xB
 ```
+
+Comprobar numéricamente:
+
+```text
+xA + xB ≈ 1
+yA + yB ≈ 1
+```
+
+Si existe únicamente un pequeño error de punto flotante, normalizar:
+
+```python
+suma_x = xA + xB
+xA = xA / suma_x
+xB = xB / suma_x
+
+suma_y = yA + yB
+yA = yA / suma_y
+yB = yB / suma_y
+```
+
+Si la desviación es grande, tratarla como error de convergencia y no ocultarla mediante normalización.
 
 Para entalpías:
 
@@ -575,15 +609,11 @@ hf = Hvf
 
 # 23. hf — Vapor sobrecalentado
 
-Definir primero:
+Para la alimentación vapor, reutilizar:
 
 ```text
-Cpvf = CpV_A*yA_rocio + CpV_B*yB_rocio
+Cpvf = CpV_A*zF + CpV_B*(1-zF)
 ```
-
-donde las composiciones corresponden al vapor saturado en `t_rocio`.
-
-Obtener `CpV_A` y `CpV_B` desde SQLite.
 
 Después:
 
@@ -939,14 +969,38 @@ NET += 1
 Para V1 usar esta convención:
 
 ```text
-- El rehervidor se considera etapa teórica, pero no plato físico de la torre. Para condensador total, usar NPT = NET-1.
-- Cada paso horizontal hacia la curva de equilibrio cuenta como una etapa teórica.
-- El rehervidor se considera una etapa de equilibrio solo si el escalonamiento llega a él bajo esta convención.
+- El condensador total no se considera una etapa de equilibrio ni un plato físico.
+
+- Cada paso horizontal hacia la curva de equilibrio representa una etapa teórica.
+
+- El rehervidor se considera una etapa teórica de equilibrio, pero no un plato físico de la torre.
+
+- NET representa el número total de etapas teóricas según esta convención.
+
+- Para obtener el número de platos teóricos físicos de la torre:
+
+  NPT = NET - 1
+
+  La resta de 1 corresponde al rehervidor, porque cuenta como etapa
+  teórica pero no como plato físico.
+```
+
+Guardar:
+
+```text
+NPT = NET - 1
+```
+
+Validar:
+
+```text
+NET >= 1
+NPT >= 0
 ```
 
 Mostrar esta convención en el procedimiento.
 
-No sumar ni restar etapas silenciosamente.
+No sumar ni restar etapas adicionales de manera implícita.
 
 ---
 
@@ -1084,6 +1138,7 @@ Rmin
 Rop
 
 NET
+NPT
 plato de alimentación
 ```
 
@@ -1131,8 +1186,9 @@ Mostrar:
 10. LOZE
 11. LOZA
 12. Escalonamiento
-13. Número de etapas
-14. Plato de alimentación
+13. NET
+14. NPT = NET - 1
+15. Plato de alimentación
 ```
 
 ---
@@ -1157,6 +1213,7 @@ procedimiento
 gráfica x-y
 gráfica T-x-y
 NET
+NPT
 plato de alimentación
 ```
 
@@ -1200,6 +1257,8 @@ LOZA
 q = 1 con línea vertical
 
 escalonamiento
+NET
+NPT = NET - 1
 feed_stage
 MAX_STAGES
 
@@ -1249,6 +1308,8 @@ LOZA
 escalonamiento
         ↓
 NET
+        ↓
+NPT = NET - 1
         ↓
 plato de alimentación
         ↓
