@@ -890,22 +890,6 @@ NPR = ceil((N_continuo - 1) / eta)
 
 \`\`\`
 
-No realizar:
-
-```text
-NPR = ceil(N_continuo / eta)
-```
-
-porque primero debe descontarse el condensador total:
-
-```text
-NPT_continuo = N_continuo - 1
-NPR_continuo = NPT_continuo / eta
-NPR = ceil(NPR_continuo)
-```
-
-Tampoco redondear `N_continuo` antes de aplicar la eficiencia.
-
 Ejemplo conceptual:
 
 \`\`\`python

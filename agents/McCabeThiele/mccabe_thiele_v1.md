@@ -1,248 +1,526 @@
-# Agente modular --- McCabe--Thiele V1
+# Agente modular — McCabe–Thiele V1
 
-## Alcance
-cuando el usuario proporciona:
+## Objetivo
 
-``` text
+Implementar el solver binario de McCabe–Thiele dentro del proyecto:
+
+`The-C6H6/Procesos-de-separacion-por-etapas`
+
+El solver debe poder trabajar con dos modos de equilibrio seleccionables por el usuario:
+
+```text
+Ideal
+No ideal
+```
+
+La lógica de McCabe–Thiele debe ser común para ambos casos.
+
+El módulo de McCabe–Thiele **no debe reimplementar** las ecuaciones completas de equilibrio.
+
+Debe reutilizar los módulos existentes:
+
+```text
+@agents/IDEAL/equilibrio_ideal.md
+@agents/NO_IDEAL/equilibrio_no_ideal.md
+```
+
+El módulo de equilibrio seleccionado debe proporcionar a McCabe–Thiele los datos necesarios para construir:
+
+```text
+curva x-y
+curva T-x-y
+función y_equilibrio(x)
+temperatura de burbuja
+temperatura de rocío
+```
+
+---
+
+# 1. Alcance de V1
+
+Resolver problemas binarios cuando el usuario proporciona:
+
+```text
+Sustancia A
+Sustancia B
+Modelo de equilibrio: Ideal / No ideal
+
+P
 F
 zF
 tF
-Rop
 xD
 xW
+
+Rop directo
+o
+múltiplo de Rmin
 ```
 
-`Rop` puede proporcionarse directamente o como múltiplo de `Rmin`.
+donde:
 
-## Variables
-
--   `F`: flujo molar de alimentación.
--   `D`: flujo molar de destilado.
--   `W`: flujo molar de residuo.
--   `zF`: fracción molar del componente más volátil en la alimentación.
--   `xD`: fracción molar del componente más volátil en el domo.
--   `xW`: fracción molar del componente más volátil en el fondo.
--   `tD`: temperatura de salida del destilado, temperatura de burbuja.
--   `tW`: temperatura de salida del residuo, temperatura de burbuja.
--   `tF`: temperatura de alimentación.
--   `L`: flujo molar de líquido en enriquecimiento/reflujo.
--   `L'`: flujo molar de líquido en agotamiento.
--   `V`: flujo molar de vapor en enriquecimiento.
--   `V'`: flujo molar de vapor en agotamiento.
--   `R`: relación de reflujo.
--   `PM`: peso molecular.
-
-## Líneas fundamentales
-
-### LOZE
-
-``` text
-y = (R/(R+1))*x + (1/(R+1))*xD
-
-m_LOZE = R/(R+1)
-b_LOZE = xD/(R+1)
+```text
+P  = presión total del sistema
+F  = flujo molar de alimentación
+zF = fracción mol del componente más volátil en alimentación
+tF = temperatura de alimentación
+xD = fracción mol del componente más volátil en destilado
+xW = fracción mol del componente más volátil en fondos
 ```
 
-### LOZA
+La aplicación debe calcular:
 
-``` text
-y = (L'/V')*x - (W*xW)/V'
-
-m_LOZA = L'/V'
-b_LOZA = -(W*xW)/V'
+```text
+D
+W
+equilibrio x-y
+equilibrio T-x-y
+t_burbuja
+t_rocio
+estado térmico de la alimentación
+q
+línea de alimentación
+Rmin
+Rop
+LOZE
+LOZA
+número de etapas teóricas
+plato de alimentación
+gráfica McCabe–Thiele
+procedimiento
 ```
 
-### Línea de alimentación --- LA
+---
 
-``` text
-y = (q/(q-1))*x - zF/(q-1)
+# 2. Selector de modelo de equilibrio
 
-m_LA = q/(q-1)
+Añadir a la interfaz un `Dropdown`:
 
-q = (Hvf-hf)/(Hvf-hlf)
+```text
+Modelo de equilibrio
+
+- Ideal
+- No ideal
 ```
 
-Donde:
+La selección debe reutilizar:
 
--   `Hvf`: entalpía de la alimentación si fuera vapor saturado.
--   `hf`: entalpía real de la alimentación.
--   `hlf`: entalpía de la alimentación si fuera líquido saturado.
-
-Caso especial:
-
-``` text
-si q == 1:
-    LA es vertical
-    x = zF
+```text
+@agents/IDEAL/equilibrio_ideal.md
+@agents/NO_IDEAL/equilibrio_no_ideal.md
 ```
 
-No evaluar la expresión `q/(q-1)` cuando `q == 1`.
+McCabe–Thiele debe consumir una interfaz común de equilibrio.
 
-## Condición térmica
+Ejemplo conceptual:
 
-  Estado                 Condición de entalpía               q
-  ---------------------- ----------------------- -------------
-  Líquido subenfriado    `hf < hlf`                    `q > 1`
-  Líquido saturado       `hf = hlf`                    `q = 1`
-  Líquido + vapor        `hlf < hf < Hvf`          `0 < q < 1`
-  Vapor saturado         `hf = Hvf`                    `q = 0`
-  Vapor sobrecalentado   `hf > Hvf`                    `q < 0`
-
-## 1. Entradas
-
-La interfaz solicita:
-
--   sustancia A y sustancia B mediante `Dropdown` conectado a SQLite;
--   `F`;
--   unidad de `F`: `kg/h`, `kg/s`, `kmol/h` o `kmol/s`;
--   `zF`;
--   `tF`;
--   especificación de `Rop`;
--   `xD`;
--   `xW`.
-
-Si `F` está expresado en masa:
-
-``` text
-PM_promedio = zF*PM_A + (1-zF)*PM_B
-
-F_kmol = F/PM_promedio
+```python
+equilibrio = resolver_equilibrio(
+    modelo=modelo_equilibrio,
+    sustancia_a=sustancia_a,
+    sustancia_b=sustancia_b,
+    presion=P,
+)
 ```
 
-Normalizar previamente la unidad temporal cuando sea necesario.
+El resultado debe proporcionar, como mínimo:
 
-## 2. Balance de materia
+```python
+{
+    "x": [...],
+    "y": [...],
+    "T": [...],
+    "y_equilibrio": callable,
+    "bubble_temperature": callable,
+    "dew_temperature": callable,
+}
+```
+
+No duplicar dentro de McCabe–Thiele las ecuaciones ya definidas en los módulos ideal y no ideal.
+
+---
+
+# 3. Modelo ideal
+
+Cuando:
+
+```text
+modelo = Ideal
+```
+
+usar:
+
+```text
+K_i = Psat_i / P
+```
+
+y la curva `x-y` del módulo ideal.
+
+---
+
+# 4. Modelo no ideal
+
+Cuando:
+
+```text
+modelo = No ideal
+```
+
+usar:
+
+```text
+K_i = gamma_i * Psat_i / P
+```
+
+donde los coeficientes de actividad deben obtenerse mediante el modelo especificado por:
+
+```text
+@agents/NO_IDEAL/equilibrio_no_ideal.md
+```
+
+La misma selección Ideal / No ideal debe utilizarse de forma consistente en:
+
+```text
+curva x-y
+curva T-x-y
+temperatura de burbuja
+temperatura de rocío
+flash de alimentación
+Rmin
+escalonamiento McCabe–Thiele
+```
+
+No mezclar una curva no ideal con un flash ideal.
+
+---
+
+# 5. Sustancia A y sustancia B
+
+El solver trabaja internamente con:
+
+```text
+A = componente más volátil
+B = componente menos volátil
+```
+
+El usuario puede seleccionar las sustancias en cualquier orden.
+
+La aplicación debe determinar cuál es más volátil a la presión de operación.
+
+No depender únicamente del orden visual del `Dropdown`.
+
+Si:
+
+```text
+sustancia_A == sustancia_B
+```
+
+detener el cálculo y mostrar:
+
+```text
+Las sustancias A y B deben ser diferentes.
+```
+
+---
+
+# 6. Presión del sistema
+
+La presión debe ser una entrada explícita:
+
+```text
+P [kPa]
+```
+
+No fijar internamente:
+
+```text
+P = 101.325 kPa
+```
+
+El textfield para obtener valores de presión debe tener por defecto el valor inicial de 101.325 Kpa pero el usuario puede editarlo libremente. No fijar internamente valor de P = 101.325 kPa
+
+Validar:
+
+```text
+P > 0
+```
+
+Todos los cálculos termodinámicos deben utilizar la misma presión.
+
+---
+
+# 7. Datos termodinámicos
+
+Obtener propiedades desde SQLite.
+
+No crear diccionarios paralelos como fuente principal.
+
+Consultar, según estén disponibles en el esquema real:
+
+```text
+constantes Antoine
+Cp líquido
+Cp vapor
+calor latente
+parámetros de actividad
+peso molecular
+```
+
+Antes de implementar consultas:
+
+```text
+revisar el esquema real de SQLite
+reutilizar las tablas existentes
+no asumir nombres de columnas inexistentes
+```
+
+SQLite debe permanecer en modo de solo lectura.
+
+---
+
+# 8. Validaciones físicas obligatorias
+
+Antes de calcular:
+
+```text
+F > 0
+P > 0
+0 <= xW < zF < xD <= 1
+xD != xW
+sustancia_A != sustancia_B
+```
+
+También validar:
+
+```text
+Rop > Rmin
+```
+
+cuando `Rop` ya pueda evaluarse.
+
+---
+
+# 9. Balance de materia
 
 Resolver:
 
-``` text
+```text
 F = D + W
-
 F*zF = D*xD + W*xW
 ```
 
-Solución:
+Despeje:
 
-``` text
+```text
 D = F*(zF-xW)/(xD-xW)
-
 W = F-D
 ```
 
-## 3. Equilibrio T-x-y
+Validar:
 
-Reutilizar el método de equilibrio correspondiente del proyecto para
-generar la gráfica `T vs x,y`.
-
-La gráfica representa resultados calculados; no debe utilizarse como
-fuente visual de datos.
-
-### Temperatura de burbuja en zF
-
-``` text
-x_A = zF
-x_B = 1-x_A
+```text
+D >= 0
+W >= 0
 ```
 
-Resolver mediante `scipy.optimize.brentq` la ecuación especificada por
-el modelo de equilibrio.
+---
 
-### Temperatura de rocío en zF
+# 10. Equilibrio T-x-y
 
-``` text
-y_A = zF
-y_B = 1-y_A
+Reutilizar el modelo seleccionado para calcular:
+
+```text
+T vs x,y
 ```
 
-Resolver mediante `scipy.optimize.brentq` la ecuación especificada por
-el modelo de equilibrio.
+a la presión:
 
-La especificación fuente de V1 usa:
-
-``` text
-P_T = 101.325 kPa
+```text
+P
 ```
 
-### Anotaciones en T-x-y
+La gráfica representa resultados calculados.
 
-Mostrar `t_rocio` y `t_burbuja`.
+No extraer valores manualmente de la gráfica.
 
-Añadir:
+---
 
-``` text
-(zF, 0) -> (zF, t_rocio)
-(0, t_rocio) -> (zF, t_rocio)
-(0, t_burbuja) -> (zF, t_burbuja)
+# 11. Temperaturas de burbuja y rocío de alimentación
+
+Para:
+
+```text
+zF
 ```
 
-## 4. Entalpías y q
+calcular:
 
-### 4.1 Cpf
-
-``` text
-Cpf = Cp_A*zF + Cp_B*(1-zF)
+```text
+t_burbuja(zF)
+t_rocio(zF)
 ```
 
-Obtener `Cp_A` y `Cp_B` desde SQLite.
+con el mismo modelo de equilibrio seleccionado.
 
-### 4.2 Lambda de alimentación
+Guardar ambos valores como datos numéricos reutilizables.
 
-``` text
+---
+
+# 12. Tolerancias numéricas
+
+Definir tolerancias explícitas.
+
+Ejemplo:
+
+```python
+TOL = 1e-6
+TEMP_TOL = 1e-4
+```
+
+No comparar floats mediante igualdad exacta.
+
+No usar directamente:
+
+```python
+tF == t_burbuja
+tF == t_rocio
+q == 1
+Rop == Rmin
+```
+
+Usar tolerancias:
+
+```python
+abs(a - b) <= tol
+```
+
+---
+
+# 13. Estado térmico de la alimentación
+
+Clasificar usando `TEMP_TOL`.
+
+```text
+tF < t_burbuja - TEMP_TOL
+→ líquido subenfriado
+
+abs(tF-t_burbuja) <= TEMP_TOL
+→ líquido saturado
+
+t_burbuja + TEMP_TOL < tF < t_rocio - TEMP_TOL
+→ líquido + vapor
+
+abs(tF-t_rocio) <= TEMP_TOL
+→ vapor saturado
+
+tF > t_rocio + TEMP_TOL
+→ vapor sobrecalentado
+```
+
+---
+
+# 14. Entalpías de referencia
+
+Definir claramente:
+
+```text
+hlf = entalpía de la alimentación como líquido saturado
+Hvf = entalpía de la alimentación como vapor saturado
+hf  = entalpía real de la alimentación
+```
+
+Estas variables no deben cambiar de significado durante el cálculo.
+
+---
+
+# 15. Cpf
+
+```text
+Cpf = CpL_A*zF + CpL_B*(1-zF)
+```
+
+Obtener `CpL_A` y `CpL_B` desde SQLite.
+
+---
+
+# 16. Calor latente de alimentación
+
+```text
 lambda_f = lambda_A*zF + lambda_B*(1-zF)
 ```
 
-Obtener `lambda_A` y `lambda_B` desde SQLite.
+Obtener los valores desde SQLite.
 
-### 4.3 Hvf
+---
 
-``` text
-Hvf = Cpf*t_rocio + lambda_f
-```
+# 17. hlf
 
-### 4.4 hlf
-
-``` text
+```text
 hlf = Cpf*t_burbuja
 ```
 
-### 4.5 hf
+---
 
-#### Líquido subenfriado
+# 18. Hvf
 
-``` text
-si tF < t_burbuja:
+Usar como referencia de vapor saturado:
 
-    estado = líquido subenfriado
-    hf = Cpf*tF
+```text
+Hvf = Cpf*t_rocio + lambda_f
 ```
 
-#### Líquido saturado
+`Hvf` debe conservar su significado.
 
-``` text
-si tF == t_burbuja:
+**No sobrescribir `Hvf` durante el flash.**
 
-    estado = líquido saturado
-    hf = hlf
+---
+
+# 19. hf — Líquido subenfriado
+
+```text
+hf = Cpf*tF
 ```
 
-#### Líquido + vapor
+---
 
-``` text
-si t_burbuja < tF < t_rocio:
+# 20. hf — Líquido saturado
 
-    estado = líquido + vapor
+```text
+hf = hlf
 ```
 
-Realizar flash líquido-vapor:
+---
 
-``` text
-K_A = Psat_A(tF)/P
-K_B = Psat_B(tF)/P
+# 21. hf — Mezcla líquido-vapor
+
+Realizar flash a `tF`.
+
+## Ideal
+
+```text
+K_i = Psat_i(tF)/P
 ```
 
-Resolver `beta` mediante Rachford--Rice:
+## No ideal
 
-``` text
+```text
+K_i = gamma_i * Psat_i(tF)/P
+```
+
+En modo no ideal, resolver de forma consistente:
+
+```text
+beta
+x_i
+y_i
+gamma_i
+```
+
+No usar un flash ideal cuando el usuario seleccionó `No ideal`.
+
+Resolver Rachford–Rice:
+
+```text
 zF*(K_A-1)/(1 + beta*(K_A-1))
 +
 (1-zF)*(K_B-1)/(1 + beta*(K_B-1))
@@ -251,197 +529,275 @@ zF*(K_A-1)/(1 + beta*(K_A-1))
 
 con:
 
-``` text
+```text
 0 < beta < 1
 ```
 
 Después:
 
-``` text
+```text
 xA = zF/(1 + beta*(K_A-1))
 xB = 1-xA
 
 yA = K_A*xA
 yB = 1-yA
+```
 
-CpL = Cp_A*xA + Cp_B*xB
-CpV = Cp_A*yA + Cp_B*yB
+Para entalpías:
+
+```text
+CpL = CpL_A*xA + CpL_B*xB
+CpV = CpV_A*yA + CpV_B*yB
 
 lambda_V = lambda_A*yA + lambda_B*yB
 
 hL = CpL*tF
-Hvf = CpV*tF + lambda_V
+hV = CpV*tF + lambda_V
 
-hf = (1-beta)*hL + beta*HVf
+hf = (1-beta)*hL + beta*hV
 ```
 
-#### Vapor saturado
+**Usar `hV`, no `Hvf`, para la fase vapor del flash.**
 
-``` text
-si tF == t_rocio:
+---
 
-    estado = vapor saturado
-    hf = Hvf
+# 22. hf — Vapor saturado
+
+```text
+hf = Hvf
 ```
 
-#### Vapor sobrecalentado
+---
 
-``` text
-si tF > t_rocio:
+# 23. hf — Vapor sobrecalentado
 
-    estado = vapor sobrecalentado
-    hf = Hvf + Cpvf*(tF-t_rocio)
+Definir primero:
+
+```text
+Cpvf = CpV_A*yA_rocio + CpV_B*yB_rocio
 ```
 
-### 4.6 q
+donde las composiciones corresponden al vapor saturado en `t_rocio`.
 
-``` text
+Obtener `CpV_A` y `CpV_B` desde SQLite.
+
+Después:
+
+```text
+hf = Hvf + Cpvf*(tF-t_rocio)
+```
+
+`Cpvf` no debe quedar sin definición.
+
+---
+
+# 24. Calidad térmica q
+
+Calcular:
+
+```text
 q = (Hvf-hf)/(Hvf-hlf)
 ```
 
-## 5. Gráfica x-y
+Validar:
 
-Reutilizar el método de equilibrio correspondiente para crear la gráfica
-`x vs y`.
+```text
+abs(Hvf-hlf) > TOL
+```
 
-La gráfica solo representa resultados calculados.
+Interpretación:
 
-## 6. Línea de alimentación
+```text
+q > 1       líquido subenfriado
+q = 1       líquido saturado
+0 < q < 1   líquido-vapor
+q = 0       vapor saturado
+q < 0       vapor sobrecalentado
+```
+
+---
+
+# 25. Curva de equilibrio x-y
+
+Usar la misma función:
+
+```text
+y_equilibrio(x)
+```
+
+para:
+
+```text
+gráfica x-y
+Rmin
+escalonamiento
+```
+
+No usar ecuaciones inconsistentes entre estas etapas.
+
+---
+
+# 26. Línea de alimentación
 
 Si:
 
-``` text
-q != 1
+```text
+abs(q-1) > TOL
 ```
 
 usar:
 
-``` text
+```text
 y_LA = (q/(q-1))*x - zF/(q-1)
 ```
 
 Si:
 
-``` text
-q == 1
+```text
+abs(q-1) <= TOL
 ```
 
-usar:
+la línea es vertical:
 
-``` text
+```text
 x = zF
 ```
 
-## 7. Reflujo mínimo
+No evaluar `q/(q-1)` en este caso.
 
-Construir matemáticamente una recta desde:
+---
 
-``` text
-(xD, xD)
+# 27. Cálculo de Rmin
+
+Encontrar la intersección física entre:
+
+```text
+línea de alimentación
+curva de equilibrio
 ```
 
-hasta la intersección entre LA y la curva de equilibrio.
+## q distinto de 1
 
-La recta tiene forma:
+Resolver:
 
-``` text
-y = m*x + b_Rmin
+```text
+y_equilibrio(x) - y_LA(x) = 0
+```
+
+## q aproximadamente igual a 1
+
+Usar:
+
+```text
+x_pinch = zF
+y_pinch = y_equilibrio(zF)
+```
+
+Aceptar únicamente raíces físicas:
+
+```text
+0 <= x_pinch <= 1
+0 <= y_pinch <= 1
+```
+
+Si aparecen varias raíces, seleccionar la correspondiente al pinch relevante dentro del intervalo de separación entre `xW` y `xD`.
+
+Si no existe una raíz física válida, detener el cálculo con un error controlado.
+
+---
+
+# 28. Recta de Rmin
+
+Construir la recta desde:
+
+```text
+(xD,xD)
+```
+
+hasta:
+
+```text
+(x_pinch,y_pinch)
 ```
 
 Calcular:
 
-``` text
+```text
+m_Rmin = (y_pinch-xD)/(x_pinch-xD)
+
+b_Rmin = xD - m_Rmin*xD
+
 Rmin = xD/b_Rmin - 1
 ```
 
-Después representar la recta en la gráfica.
+Validar denominadores y:
 
-## 8. Relación de reflujo operacional
+```text
+b_Rmin > 0
+Rmin >= 0
+```
 
-El usuario puede especificarla de dos formas.
+---
 
-### Múltiplo de Rmin
+# 29. Relación de reflujo operacional
 
-``` text
+Permitir:
+
+```text
+R directo
+Múltiplo de Rmin
+```
+
+## R directo
+
+```text
+Rop = valor introducido
+```
+
+## Múltiplo
+
+```text
 Rop = k*Rmin
 k > 1
 ```
 
-### Rop directo
+Usar:
 
-```text
-Rop = valor introducido por el usuario
-```
-
-Validación obligatoria:
-
-```text
-Rop > Rmin
-```
-
-Definir una tolerancia numérica para evitar errores por comparación directa de números de punto flotante:
-
-```text
-tol = 1e-6
+```python
+REFLUX_TOL = 1e-6
 ```
 
 Si:
 
 ```text
-Rop < Rmin
+Rop < Rmin - REFLUX_TOL
 ```
 
-realizar:
+mostrar:
 
 ```text
-if Rop < Rmin - tol:
-    raise RefluxError(
-        "Rop debe ser mayor que Rmin para que la columna pueda operar."
-    )
+Rop debe ser mayor que Rmin para que la columna pueda operar.
 ```
-
-No continuar con el cálculo de etapas.
-
-La columna no puede operar con una relación de reflujo inferior al reflujo mínimo.
 
 Si:
 
 ```text
-Rop ≈ Rmin
+abs(Rop-Rmin) <= REFLUX_TOL
 ```
 
-evaluar mediante tolerancia:
+mostrar:
 
 ```text
-if abs(Rop - Rmin) <= tol:
-    raise RefluxError(
-        "Rop debe ser mayor que Rmin para obtener un número finito de etapas."
-    )
+Rop debe ser mayor que Rmin para obtener un número finito de etapas.
 ```
 
-En esta condición:
+No continuar con el escalonamiento.
+
+---
+
+# 30. LOZE
 
 ```text
-Rop = Rmin
-```
-
-la columna se encuentra en reflujo mínimo.
-
-El número de etapas teóricas tiende a infinito debido a la aparición de una condición de pinch.
-
-Por lo tanto, no continuar con el escalonamiento de McCabe-Thiele.
-
-Únicamente continuar con el cálculo de etapas cuando:
-
-```text
-Rop > Rmin
-```
-
-considerando la tolerancia numérica definida.
-
-## 9. LOZE operacional
-
-``` text
 m_LOZE = Rop/(Rop+1)
 
 b_LOZE = xD/(Rop+1)
@@ -449,33 +805,19 @@ b_LOZE = xD/(Rop+1)
 y_LOZE = m_LOZE*x + b_LOZE
 ```
 
-## 10. Graficar LOZE
+---
 
-Representar la LOZE en la gráfica `x-y`.
-
-## 11. LOZA
-
-LOZA debe pasar por:
-
-``` text
-P1 = (xW, xW)
-
-P2 = (x_interseccion, y_interseccion)
-```
-
-donde `P2` es la intersección LA--LOZE.
-
-### Intersección LA--LOZE
+# 31. Intersección LA–LOZE
 
 Si:
 
-``` text
-q != 1
+```text
+abs(q-1) > TOL
 ```
 
-calcular:
+usar:
 
-``` text
+```text
 x_interseccion =
     (zF*(Rop+1) + xD*(q-1))/(Rop+q)
 
@@ -485,24 +827,38 @@ y_interseccion =
 
 Si:
 
-``` text
-q == 1
+```text
+abs(q-1) <= TOL
 ```
 
-calcular:
+usar:
 
-``` text
+```text
 x_interseccion = zF
 
 y_interseccion =
     (Rop*zF + xD)/(Rop+1)
 ```
 
-### Pendiente e intercepto
+Validar denominadores.
 
-``` text
+---
+
+# 32. LOZA
+
+Debe pasar por:
+
+```text
+P1 = (xW,xW)
+P2 = (x_interseccion,y_interseccion)
+```
+
+Calcular:
+
+```text
 m_LOZA =
-    (y_interseccion-xW)/(x_interseccion-xW)
+    (y_interseccion-xW)/
+    (x_interseccion-xW)
 
 b_LOZA =
     xW - m_LOZA*xW
@@ -511,154 +867,392 @@ y_LOZA =
     m_LOZA*x + b_LOZA
 ```
 
-Dibujar LOZA desde `(xW,xW)` hasta la intersección LA--LOZE.
+Validar:
 
-## 12. Número de etapas teóricas --- NET
+```text
+abs(x_interseccion-xW) > TOL
+```
 
-El cálculo debe realizarse matemáticamente.
+---
 
-La gráfica solamente representa los resultados.
+# 33. Escalonamiento McCabe–Thiele
 
 Inicializar:
 
-``` text
+```text
 NET = 0
-
-P0 = (xD, xD)
 
 x_actual = xD
 y_actual = xD
 ```
 
-### Iteración
+La gráfica solo representa resultados; el conteo debe hacerse matemáticamente.
 
-#### Paso horizontal
+---
+
+# 34. Paso horizontal
 
 Mantener:
 
-``` text
+```text
 y = y_actual
 ```
 
-Buscar:
+Resolver:
 
-``` text
-x_eq
+```text
+y_equilibrio(x_eq) - y_actual = 0
 ```
 
-tal que:
+con:
 
-``` text
-y_equilibrio(x_eq) = y_actual
-```
-
-Resolver numéricamente con:
-
-``` python
+```python
 scipy.optimize.brentq
 ```
 
-Guardar:
+en un intervalo físico:
 
-``` text
-P_eq = (x_eq, y_actual)
-
-segmento_horizontal:
-(x_actual, y_actual) -> (x_eq, y_actual)
+```text
+0 <= x_eq <= 1
 ```
 
-#### Contar etapa
+Guardar el segmento horizontal.
 
-``` text
-NET = NET + 1
+---
+
+# 35. Conteo de etapa
+
+Después del paso horizontal:
+
+```text
+NET += 1
 ```
 
-#### Condición de salida
+---
+
+# 36. Convención de etapas
+
+Para V1 usar esta convención:
+
+```text
+- El condensador total NO cuenta como plato teórico.
+- Cada paso horizontal hacia la curva de equilibrio cuenta como una etapa teórica.
+- El rehervidor se considera una etapa de equilibrio solo si el escalonamiento llega a él bajo esta convención.
+```
+
+Mostrar esta convención en el procedimiento.
+
+No sumar ni restar etapas silenciosamente.
+
+---
+
+# 37. Plato de alimentación
+
+Guardar la etapa en la que el escalonamiento cambia de:
+
+```text
+LOZE
+```
+
+a:
+
+```text
+LOZA
+```
+
+Definir:
+
+```text
+feed_stage
+```
+
+como la primera etapa que utiliza la línea de agotamiento después de cruzar la intersección de alimentación.
+
+Mostrar la convención usada.
+
+---
+
+# 38. Selección de línea operacional
 
 Si:
 
-``` text
-x_eq <= xW
+```text
+x_eq > x_interseccion + TOL
 ```
 
-la última etapa se considera completada y el cálculo termina.
-
-#### Selección de línea operacional
+usar `LOZE`.
 
 Si:
 
-``` text
-x_eq > x_interseccion
+```text
+x_eq < x_interseccion - TOL
 ```
 
-usar LOZE:
-
-``` text
-y_nuevo = m_LOZE*x_eq + b_LOZE
-zona = "enriquecimiento"
-```
+usar `LOZA`.
 
 Si:
 
-``` text
-x_eq <= x_interseccion
+```text
+abs(x_eq-x_interseccion) <= TOL
 ```
 
-usar LOZA:
+tratar el punto como transición de alimentación y aplicar la convención definida para `feed_stage`.
 
-``` text
-y_nuevo = m_LOZA*x_eq + b_LOZA
-zona = "agotamiento"
+---
+
+# 39. Paso vertical
+
+Calcular:
+
+```text
+P_operacion = (x_eq,y_nuevo)
 ```
 
-#### Paso vertical
-
-``` text
-P_operacion = (x_eq, y_nuevo)
-
-segmento_vertical:
-(x_eq, y_actual) -> (x_eq, y_nuevo)
-```
+Guardar el segmento vertical.
 
 Actualizar:
 
-``` text
+```text
 x_actual = x_eq
 y_actual = y_nuevo
 ```
 
-Repetir.
+---
 
-## Protecciones numéricas
+# 40. Condición de salida
 
-``` text
+Después del paso horizontal:
+
+```text
+if x_eq <= xW + TOL:
+```
+
+considerar completada la última etapa y terminar.
+
+---
+
+# 41. Protecciones numéricas
+
+Definir:
+
+```python
 MAX_STAGES = 500
 ```
 
-Si:
+Detener si:
 
-``` text
+```text
 NET >= MAX_STAGES
 ```
 
-detener y mostrar un error indicando que el cálculo no converge.
+También detener si:
 
-Si no existe una raíz válida de:
-
-``` text
-y_equilibrio(x) - y_actual = 0
+```text
+no existe raíz física;
+aparece NaN o infinito;
+el algoritmo deja de avanzar;
+dos iteraciones consecutivas producen prácticamente el mismo estado.
 ```
 
-dentro de:
+---
 
-``` text
-0 <= x <= 1
+# 42. Resultados
+
+Mostrar como mínimo:
+
+```text
+Modelo de equilibrio
+Sustancia más volátil
+Sustancia menos volátil
+
+P
+
+D
+W
+
+t_burbuja
+t_rocio
+
+estado térmico
+q
+
+Rmin
+Rop
+
+NET
+plato de alimentación
 ```
 
-detener el cálculo y mostrar error.
+---
 
+# 43. Gráfica McCabe–Thiele
 
-## Al finalizar calculos 
-El usuario podra exportar la grafica X vs Y a Excel o a PDF dependiendo de que seleccione y posteriormente podrá compartirlo.
-El usuario tambien podrá ver el paso a paso de como se calculó 
+Mostrar:
 
+```text
+curva de equilibrio
+diagonal y=x
+línea de alimentación
+recta de Rmin
+LOZE
+LOZA
+escalones
+punto de alimentación
+```
+
+No recalcular únicamente para dibujar.
+
+---
+
+# 44. Procedimiento
+
+Añadir una sección retráctil:
+
+```text
+Ver procedimiento
+```
+
+Mostrar:
+
+```text
+1. Balance de materia
+2. Modelo de equilibrio seleccionado
+3. T burbuja / rocío
+4. Estado térmico
+5. Entalpías
+6. q
+7. Línea de alimentación
+8. Rmin
+9. Rop
+10. LOZE
+11. LOZA
+12. Escalonamiento
+13. Número de etapas
+14. Plato de alimentación
+```
+
+---
+
+# 45. Exportación
+
+Al finalizar permitir:
+
+```text
+Exportar PDF
+Exportar Excel
+Compartir
+```
+
+Incluir, cuando corresponda:
+
+```text
+datos de entrada
+modelo de equilibrio
+tabla de resultados
+procedimiento
+gráfica x-y
+gráfica T-x-y
+NET
+plato de alimentación
+```
+
+No recalcular durante la exportación.
+
+---
+
+# 46. Pruebas mínimas
+
+Crear pruebas para:
+
+```text
+balance de materia
+
+modelo ideal
+modelo no ideal
+
+t_burbuja
+t_rocio
+
+clasificación térmica
+
+q > 1
+q = 1
+0 < q < 1
+q = 0
+q < 0
+
+flash ideal
+flash no ideal
+
+Rmin
+
+Rop > Rmin
+Rop = Rmin
+Rop < Rmin
+
+LOZE
+LOZA
+
+q = 1 con línea vertical
+
+escalonamiento
+feed_stage
+MAX_STAGES
+
+sustancias repetidas
+presión inválida
+composiciones inválidas
+```
+
+---
+
+# 47. Resultado esperado
+
+```text
+Usuario selecciona sustancias
+        ↓
+Usuario selecciona:
+Ideal / No ideal
+        ↓
+Presión
+        ↓
+F, zF, tF, xD, xW
+        ↓
+Balance F → D + W
+        ↓
+Modelo de equilibrio seleccionado
+        ↓
+T-x-y + x-y
+        ↓
+t_burbuja / t_rocio
+        ↓
+estado térmico
+        ↓
+hf, hlf, Hvf
+        ↓
+q
+        ↓
+LA
+        ↓
+Rmin
+        ↓
+Rop
+        ↓
+LOZE
+        ↓
+LOZA
+        ↓
+escalonamiento
+        ↓
+NET
+        ↓
+plato de alimentación
+        ↓
+procedimiento
+        ↓
+PDF / Excel / compartir
+```
+
+La selección Ideal / No ideal únicamente debe cambiar el backend termodinámico.
+
+La lógica geométrica y algorítmica de McCabe–Thiele debe permanecer común para ambos modelos.
