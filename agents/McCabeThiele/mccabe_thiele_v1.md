@@ -368,40 +368,75 @@ Rop = k*Rmin
 
 ### Rop directo
 
-``` text
+```text
 Rop = valor introducido por el usuario
 ```
 
 Validación obligatoria:
 
-``` text
+```text
 Rop > Rmin
 ```
 
+Definir una tolerancia numérica para evitar errores por comparación directa de números de punto flotante:
+
+```text
+tol = 1e-6
+```
+
 Si:
 
-``` text
+```text
 Rop < Rmin
 ```
 
-no continuar con el cálculo de etapas y mostrar que la columna no puede
-operar con una relación de reflujo inferior al reflujo mínimo.
+realizar:
+
+```text
+if Rop < Rmin - tol:
+    raise RefluxError(
+        "Rop debe ser mayor que Rmin para que la columna pueda operar."
+    )
+```
+
+No continuar con el cálculo de etapas.
+
+La columna no puede operar con una relación de reflujo inferior al reflujo mínimo.
 
 Si:
 
-``` text
-Rop == Rmin
+```text
+Rop ≈ Rmin
 ```
 
-Realizar:
+evaluar mediante tolerancia:
 
-``` text
-if Rop = Rmin + tol:
+```text
+if abs(Rop - Rmin) <= tol:
     raise RefluxError(
-        "Rop debe ser diferente a Rmin para obtener un número finito de etapas."
+        "Rop debe ser mayor que Rmin para obtener un número finito de etapas."
     )
-
 ```
+
+En esta condición:
+
+```text
+Rop = Rmin
+```
+
+la columna se encuentra en reflujo mínimo.
+
+El número de etapas teóricas tiende a infinito debido a la aparición de una condición de pinch.
+
+Por lo tanto, no continuar con el escalonamiento de McCabe-Thiele.
+
+Únicamente continuar con el cálculo de etapas cuando:
+
+```text
+Rop > Rmin
+```
+
+considerando la tolerancia numérica definida.
 
 ## 9. LOZE operacional
 
