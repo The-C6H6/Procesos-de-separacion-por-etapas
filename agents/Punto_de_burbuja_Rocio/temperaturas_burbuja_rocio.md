@@ -1,10 +1,10 @@
-# Agente modular — Temperaturas de burbuja y rocío
+# Temperaturas de burbuja y rocío
 
 ## Contexto obligatorio
 
 Este submódulo debe integrarse al proyecto principal conservando la misma funcionalidad del repositorio de referencia:
 
-`The-C6H6/temperaturas-de-burbuja-y-rocio`
+`temperaturas-de-burbuja-y-rocio`
 
 Antes de implementar o modificar este submódulo, utilizar el servidor MCP de GitHub y revisar como mínimo:
 
@@ -16,13 +16,74 @@ Antes de implementar o modificar este submódulo, utilizar el servidor MCP de Gi
 - `UI/cuadro_texto.py`
 - `UI/distribucion_pagina.py`
 
-El objetivo es **reproducir la funcionalidad actual del proyecto de referencia**, realizando únicamente las modificaciones indicadas en este documento.
-
-No reescribir la lógica de cálculo con un enfoque diferente salvo que sea necesario para integrarla correctamente al proyecto principal.
+El objetivo es **reproducir la funcionalidad actual del proyecto de referencia**, realizando modificaciones en la arquitectura como la forma en la cual se piden los datos.
 
 ---
 
-# 1. Funcionalidad que debe conservarse
+# 1. Fuente de comportamiento existente
+
+La funcionalidad original se encuentra en el repositorio de referencia:
+
+```text
+The-C6H6/temperaturas-de-burbuja-y-rocio
+```
+
+Este repositorio debe utilizarse como referencia para conservar:
+
+- comportamiento;
+- ecuaciones;
+- interpretación de las composiciones;
+- secuencia de cálculo;
+- procedimiento mostrado;
+- resultados;
+- validaciones existentes.
+
+No es necesario conservar su arquitectura de archivos.
+
+El nuevo proyecto puede organizar el código de una forma diferente siempre que el resultado matemático y funcional sea equivalente.
+
+---
+
+# 2. Regla principal — No modificar la lógica de cálculo
+
+Durante la integración está prohibido cambiar:
+
+```text
+- ecuación de Antoine;
+- ecuación de temperatura de burbuja;
+- ecuación de temperatura de rocío;
+- interpretación actual de las composiciones;
+- procedimiento numérico existente salvo que sea estrictamente necesario
+  para ejecutar la misma lógica dentro de la nueva arquitectura;
+- significado de las entradas;
+- significado de las salidas;
+- secuencia matemática del cálculo.
+```
+
+No sustituir las ecuaciones actuales por formulaciones alternativas aunque sean matemáticamente equivalentes.
+
+No introducir en esta fase:
+
+```text
+- coeficientes de actividad;
+- NRTL;
+- Wilson;
+- UNIQUAC;
+- ecuaciones de estado;
+- balances de energía;
+- flash líquido-vapor;
+- aproximaciones nuevas;
+- normalizaciones nuevas de composición;
+- correcciones termodinámicas no presentes actualmente.
+```
+
+Si durante la integración se detecta una posible mejora matemática, documentarla por separado.
+
+**No aplicarla automáticamente.**
+
+---
+
+# 3. Funcionalidad que debe conservarse
 
 El submódulo debe permitir al usuario:
 
@@ -37,11 +98,101 @@ El submódulo debe permitir al usuario:
 9. mostrar las temperaturas finales calculadas;
 10. limpiar entradas y resultados mediante el botón correspondiente.
 
-La interfaz y el flujo de uso deben conservar el comportamiento general del repositorio de referencia.
+La experiencia funcional debe mantenerse equivalente al proyecto original.
 
 ---
 
-# 2. Entradas de usuario
+# 4. Integración dentro del proyecto principal
+
+El módulo debe integrarse al repositorio actual sin convertirse en una dependencia de otros métodos.
+
+Debe poder funcionar de forma independiente.
+
+Conceptualmente:
+
+```text
+Punto de burbuja / rocío
+        │
+        ├── entradas
+        ├── acceso a SQLite
+        ├── cálculo
+        ├── procedimiento
+        └── interfaz
+```
+
+McCabe-Thiele, FUG, equilibrio ideal, equilibrio no ideal y Hunter-Nash pueden tener sus propias implementaciones y flujos.
+
+No forzar reutilización entre módulos si no existe una necesidad real en la implementación actual.
+
+---
+
+# 5. Arquitectura recomendada
+
+La estructura puede adaptarse a la arquitectura general del proyecto.
+
+Ejemplo conceptual:
+
+```text
+src/
+└── destilacion_playstore/
+    │
+    ├── bubble_dew/
+    │   ├── solver.py
+    │   ├── models.py
+    │   ├── service.py
+    │   └── validation.py
+    │
+    ├── database/
+    │   └── substances.py
+    │
+    └── ui/
+        └── bubble_dew/
+```
+
+Esta estructura es orientativa.
+
+Antes de crear archivos nuevos:
+
+1. revisar la arquitectura existente;
+2. reutilizar carpetas o helpers ya disponibles cuando sea conveniente;
+3. evitar duplicación puramente estructural;
+4. no modificar la lógica matemática para ajustarla a una arquitectura determinada.
+
+La arquitectura debe adaptarse al cálculo.
+
+El cálculo no debe alterarse para adaptarse a la arquitectura.
+
+---
+
+# 6. Separación de responsabilidades
+
+Mantener conceptualmente:
+
+```text
+SQLite
+   ↓
+acceso a datos
+   ↓
+datos de componentes
+   ↓
+solver actual
+   ↓
+resultado
+   ↓
+procedimiento / UI
+```
+
+Las consultas SQLite no deben ejecutarse dentro de cada evaluación de Antoine durante la resolución numérica.
+
+Primero recuperar los datos necesarios.
+
+Después ejecutar la misma lógica matemática existente.
+
+La interfaz Flet no debe contener directamente toda la lógica de cálculo si puede separarse sin cambiar su comportamiento.
+
+---
+
+# 7. Entradas de usuario
 
 Mantener una selección dinámica de componentes.
 
@@ -52,19 +203,21 @@ Sustancia
 Composición
 ```
 
-La presión del sistema debe capturarse mediante:
+La presión debe capturarse como:
 
 ```text
 Presión del sistema [kPa]
 ```
 
-La cantidad de sustancias puede mantenerse con el mismo enfoque del proyecto de referencia.
+La cantidad de sustancias debe conservar el comportamiento funcional del proyecto de referencia.
+
+No cambiar la interpretación de la composición introducida por el usuario.
 
 ---
 
-# 3. Primera modificación obligatoria — No permitir componentes repetidos
+# 8. Validación de sustancias repetidas
 
-El usuario **no debe poder seleccionar más de una vez la misma sustancia dentro de la misma mezcla**.
+El usuario no debe poder seleccionar más de una vez la misma sustancia dentro de la misma mezcla.
 
 Ejemplo inválido:
 
@@ -74,11 +227,9 @@ Sustancia 2 = Tolueno
 Sustancia 3 = Benceno
 ```
 
-La aplicación debe detectar el componente repetido antes de realizar cualquier cálculo.
+La validación debe realizarse antes del cálculo.
 
-## Validación mínima
-
-Obtener los nombres seleccionados:
+Ejemplo conceptual compatible con la implementación original:
 
 ```python
 sustancias = [
@@ -86,11 +237,7 @@ sustancias = [
     for captura in controles_dinamicos
     if captura["dropdown"].value
 ]
-```
 
-Validar:
-
-```python
 if len(sustancias) != len(set(sustancias)):
     # existe al menos una sustancia repetida
 ```
@@ -98,47 +245,46 @@ if len(sustancias) != len(set(sustancias)):
 Cuando exista una repetición:
 
 - detener el cálculo;
-- no ejecutar las ecuaciones de burbuja ni rocío;
-- mostrar un mensaje claro al usuario;
-- conservar la aplicación abierta.
+- no ejecutar temperatura de burbuja;
+- no ejecutar temperatura de rocío;
+- mostrar un mensaje controlado;
+- mantener la aplicación abierta.
 
-Ejemplo:
+Mensaje ejemplo:
 
 ```text
 No se puede seleccionar la misma sustancia más de una vez.
 ```
 
-Preferentemente indicar también qué sustancia está repetida.
+Puede indicarse además cuál sustancia se encuentra repetida.
 
-## Comportamiento opcional de UI
+El filtrado visual de opciones repetidas en los `Dropdown` es opcional.
 
-Si es sencillo con la arquitectura actual de Flet, los `Dropdown` pueden actualizar sus opciones para ocultar o deshabilitar sustancias ya elegidas en otros campos.
-
-Sin embargo, la **validación antes del cálculo es obligatoria**, incluso si se implementa el filtrado visual.
+La validación antes del cálculo es obligatoria.
 
 ---
 
-# 4. Segunda modificación obligatoria — Sustancias desde SQLite
+# 9. Sustancias desde SQLite
 
-Eliminar la dependencia del diccionario:
+Eliminar como fuente principal el diccionario estático:
 
 ```python
 SUSTANCIAS = {...}
 ```
 
-que actualmente se encuentra en `antoine.py`.
+Las propiedades deben obtenerse desde la base SQLite del proyecto principal.
 
-Los datos de las sustancias deben obtenerse desde la base de datos SQLite utilizada por el proyecto principal.
+SQLite será la fuente de datos para este módulo.
 
-No mantener una segunda copia de las propiedades químicas dentro del código Python.
+Este cambio afecta únicamente al origen de las propiedades.
 
-SQLite debe ser la única fuente de verdad para este submódulo.
+**No debe modificar la lógica matemática que utiliza dichas propiedades.**
 
 ---
 
-# 5. Datos requeridos desde SQLite
+# 10. Datos requeridos desde SQLite
 
-Para cada sustancia seleccionada, el submódulo necesita obtener como mínimo:
+Para cada sustancia recuperar como mínimo los datos que utiliza actualmente el módulo:
 
 ```text
 nombre
@@ -154,38 +300,40 @@ donde:
 
 ```text
 A, B, C = constantes de Antoine
-t_min    = límite inferior de validez de Antoine
-t_max    = límite superior de validez de Antoine
+t_min    = límite inferior utilizado
+t_max    = límite superior utilizado
 ```
 
-No asumir nombres de tablas o columnas si ya existe un esquema SQLite en el proyecto principal.
+No asumir nombres de tablas ni columnas.
 
 Antes de implementar consultas:
 
-1. revisar el esquema real de la base SQLite;
-2. reutilizar las tablas existentes;
-3. adaptar las consultas al esquema real;
-4. no crear una base paralela innecesaria.
+1. revisar el esquema SQLite real;
+2. localizar la tabla de sustancias;
+3. localizar las columnas equivalentes;
+4. adaptar únicamente la capa de acceso a datos.
+
+No crear una base paralela si el proyecto ya dispone de estos datos.
 
 ---
 
-# 6. Dropdown de sustancias desde SQLite
+# 11. Dropdown de sustancias
 
-Las opciones del `Dropdown` ya no deben construirse desde:
+Las opciones del `Dropdown` deben obtenerse desde SQLite.
+
+No construirlas desde:
 
 ```python
 SUSTANCIAS.items()
 ```
 
-Deben consultarse desde SQLite.
-
-El texto mostrado al usuario debe conservar un formato equivalente al proyecto de referencia:
+Mostrar un formato equivalente al proyecto de referencia:
 
 ```text
 Nombre de sustancia (fórmula)
 ```
 
-Ejemplo conceptual:
+Ejemplos:
 
 ```text
 Benceno (C6H6)
@@ -193,19 +341,23 @@ Tolueno (C7H8)
 n-Hexano (C6H14)
 ```
 
-El valor interno del `Dropdown` debe permitir identificar inequívocamente el registro correspondiente de SQLite.
+El valor interno debe permitir identificar correctamente el registro de SQLite.
 
-Preferir el identificador primario de la sustancia si el esquema existente dispone de uno.
+Puede utilizarse el identificador primario existente si resulta conveniente.
 
 ---
 
-# 7. Obtención de constantes de Antoine
+# 12. Obtención de constantes
 
-Cuando el usuario presione `Calcular`, consultar SQLite para recuperar las propiedades de todas las sustancias seleccionadas.
+Cuando el usuario pulse:
 
-La lógica matemática no debe depender de objetos de base de datos.
+```text
+Calcular
+```
 
-Transformar primero los registros obtenidos a una estructura de datos normalizada.
+recuperar desde SQLite las propiedades necesarias para todas las sustancias seleccionadas.
+
+Transformar posteriormente los datos a una estructura que el solver pueda consumir.
 
 Ejemplo conceptual:
 
@@ -225,27 +377,37 @@ componentes = [
 ]
 ```
 
-Después pasar estos valores a las funciones matemáticas.
+La forma exacta de esta estructura puede cambiar según la arquitectura.
 
-No realizar consultas SQLite dentro de cada operación de Antoine de una iteración numérica.
+Lo que no puede cambiar es el significado de los datos suministrados al cálculo.
 
 ---
 
-# 8. Ecuación de Antoine
+# 13. Ecuación de Antoine — INVARIABLE
 
-Conservar la ecuación utilizada por el proyecto de referencia:
+Conservar exactamente la ecuación utilizada por el proyecto de referencia:
 
 ```text
 Psat_i(T) = exp(A_i - B_i/(T + C_i))
 ```
 
-con presión de saturación en las unidades compatibles con las constantes almacenadas.
+Las constantes deben provenir de SQLite.
 
-La implementación matemática debe utilizar las constantes recuperadas desde SQLite.
+No sustituir esta ecuación.
+
+No cambiar:
+
+```text
+exp(...)
+```
+
+por otra base logarítmica.
+
+No introducir conversiones nuevas salvo las que ya sean necesarias según los datos actuales del proyecto.
 
 ---
 
-# 9. Temperatura de burbuja
+# 14. Temperatura de burbuja — INVARIABLE
 
 Para una mezcla con composiciones líquidas:
 
@@ -253,7 +415,7 @@ Para una mezcla con composiciones líquidas:
 x_i
 ```
 
-resolver:
+resolver exactamente:
 
 ```text
 Σ[x_i * Psat_i(T)] / P_total = 1
@@ -265,21 +427,34 @@ equivalentemente:
 Σ[x_i * Psat_i(T)] = P_total
 ```
 
-La estructura debe ser equivalente a la lógica actual del repositorio.
+La estructura matemática debe permanecer equivalente a la implementación actual.
 
-Resolver numéricamente la temperatura.
+Resolver numéricamente la temperatura utilizando el mismo enfoque del proyecto de referencia.
 
-Puede conservarse el uso de:
+Puede conservarse:
 
 ```python
 sympy.nsolve(..., solver="bisect")
 ```
 
-si continúa siendo compatible con la arquitectura del proyecto principal.
+cuando corresponda a la implementación actual.
+
+No sustituir automáticamente este procedimiento por:
+
+```text
+brentq
+newton
+fsolve
+secant
+```
+
+u otro algoritmo simplemente por preferencia arquitectónica.
+
+Si se requiere cambiar exclusivamente la forma de invocar el solver para compatibilidad técnica, debe conservarse el mismo problema matemático y documentarse el motivo.
 
 ---
 
-# 10. Temperatura de rocío
+# 15. Temperatura de rocío — INVARIABLE
 
 Para una mezcla con composiciones de vapor:
 
@@ -287,7 +462,7 @@ Para una mezcla con composiciones de vapor:
 y_i
 ```
 
-resolver:
+resolver exactamente:
 
 ```text
 P_total * Σ[y_i / Psat_i(T)] = 1
@@ -299,17 +474,25 @@ equivalentemente:
 Σ[y_i * P_total / Psat_i(T)] = 1
 ```
 
-La composición introducida por el usuario debe utilizarse de la misma forma que en el proyecto de referencia.
+Conservar la interpretación actual de la composición.
 
-No modificar la interpretación de la composición en esta fase.
+No modificarla.
+
+No reinterpretar automáticamente una entrada como:
+
+```text
+z_i
+x_i
+y_i
+```
+
+de una forma diferente a la del proyecto de referencia.
 
 ---
 
-# 11. Procedimiento mostrado al usuario
+# 16. Procedimiento mostrado al usuario
 
-Conservar los bloques de resultados equivalentes a los del proyecto original.
-
-Mostrar como mínimo:
+Conservar los bloques equivalentes al proyecto original:
 
 ```text
 Constantes
@@ -318,7 +501,7 @@ Ecuación de Rocío
 Resultados
 ```
 
-## Bloque de constantes
+## Constantes
 
 Para cada componente mostrar:
 
@@ -334,9 +517,7 @@ Los valores deben provenir de SQLite.
 
 ## Ecuación de burbuja
 
-Mostrar la sustitución de cada componente en la suma.
-
-Ejemplo conceptual:
+Mostrar la sustitución de cada componente:
 
 ```text
 x1*exp[A1 - B1/(T + C1)] / P
@@ -365,11 +546,15 @@ Temperatura de burbuja: ... °C
 Temperatura de rocío: ... °C
 ```
 
+No cambiar el contenido matemático del procedimiento.
+
+La presentación visual sí puede adaptarse a la nueva interfaz.
+
 ---
 
-# 12. Validaciones existentes que deben conservarse
+# 17. Validaciones existentes
 
-Mantener las validaciones funcionales del proyecto de referencia.
+Conservar las validaciones funcionales actuales.
 
 Validar:
 
@@ -381,53 +566,27 @@ Validar:
 - que cada composición esté entre 0 y 1;
 - que exista una presión del sistema;
 - que la presión sea numérica;
-- que la presión sea mayor que cero.
+- que la presión sea mayor que cero;
+- que ninguna sustancia aparezca más de una vez.
 ```
 
-Agregar además la nueva validación obligatoria:
+No añadir nuevas restricciones matemáticas que modifiquen la aceptación de datos respecto al comportamiento actual.
 
-```text
-- ninguna sustancia puede aparecer más de una vez.
-```
-
-No añadir en esta fase nuevas restricciones que cambien el comportamiento matemático del repositorio de referencia salvo que sean necesarias para evitar una excepción.
+Si se considera necesaria una validación adicional, documentarla primero antes de cambiar el comportamiento.
 
 ---
 
-# 13. Manejo de errores de SQLite
+# 18. Manejo de errores numéricos
 
-Si una sustancia seleccionada no tiene constantes de Antoine válidas en SQLite:
-
-- detener el cálculo;
-- no sustituir valores inventados;
-- no recurrir al antiguo diccionario;
-- informar al usuario qué sustancia no dispone de datos suficientes.
-
-Ejemplo:
-
-```text
-No se encontraron constantes de Antoine válidas para: Sustancia X.
-```
-
-Si la base no puede abrirse o consultarse:
+Si no se obtiene una solución:
 
 - capturar el error;
-- mostrar un mensaje controlado;
-- no cerrar la aplicación.
+- evitar que la aplicación cierre;
+- indicar si falló burbuja o rocío.
 
----
+No convertir mensajes de error a `float`.
 
-# 14. Manejo de errores numéricos
-
-Si no se obtiene una solución para la temperatura de burbuja o rocío:
-
-- capturar el error numérico;
-- evitar que Flet termine por una excepción;
-- informar cuál de los dos cálculos no convergió.
-
-No devolver una cadena y posteriormente intentar convertirla a `float`.
-
-Preferir un resultado estructurado, por ejemplo:
+Puede utilizarse una estructura equivalente a:
 
 ```python
 {
@@ -437,81 +596,41 @@ Preferir un resultado estructurado, por ejemplo:
 }
 ```
 
-o una solución equivalente compatible con la arquitectura general del proyecto.
+o una solución estructurada compatible con la arquitectura general.
+
+Modificar la forma de transportar el resultado es válido.
+
+Modificar cómo se calcula la temperatura no lo es.
 
 ---
 
-# 15. Separación de responsabilidades
+# 19. Compatibilidad con Flet
 
-Mantener separadas:
+La interfaz puede rediseñarse para adaptarse al proyecto principal.
 
-```text
-SQLite
-↓
-repositorio/acceso a datos
-↓
-modelo normalizado de componentes
-↓
-solver termodinámico
-↓
-formateo del procedimiento
-↓
-UI Flet
-```
+Puede modificarse:
 
-Las funciones matemáticas de Antoine, burbuja y rocío no deben conocer detalles de Flet ni ejecutar consultas SQLite directamente.
+- distribución;
+- componentes visuales;
+- navegación;
+- `Dropdown`;
+- botones;
+- paneles;
+- presentación del procedimiento;
+- mensajes de error.
 
-Los controles Flet no deben pasarse como dependencia directa al solver si se puede evitar durante la integración.
+No modificar debido a la UI:
 
----
-
-# 16. Compatibilidad con el proyecto principal
-
-Este submódulo debe integrarse con la base SQLite ya existente en el proyecto principal.
-
-No crear:
-
-```text
-SUSTANCIAS = {...}
-```
-
-ni otro diccionario estático equivalente como fuente principal de propiedades.
-
-No duplicar las constantes de Antoine.
-
-Si ya existe un repositorio, servicio o helper para consultar sustancias en SQLite, reutilizarlo.
+- ecuaciones;
+- interpretación de entradas;
+- algoritmo matemático;
+- resultados esperados.
 
 ---
 
-# 17. Funcionalidad que NO debe cambiar
+# 20. Pruebas mínimas
 
-Fuera de las dos modificaciones solicitadas:
-
-```text
-1. impedir sustancias repetidas;
-2. leer propiedades desde SQLite;
-```
-
-el comportamiento del submódulo debe mantenerse equivalente al repositorio:
-
-`The-C6H6/temperaturas-de-burbuja-y-rocio`
-
-No agregar en esta fase:
-
-- nuevos modelos termodinámicos;
-- coeficientes de actividad;
-- balances de energía;
-- cálculos FUG;
-- McCabe–Thiele;
-- exportaciones adicionales;
-- nuevos tipos de composición;
-- cambios en las ecuaciones de burbuja o rocío.
-
----
-
-# 18. Pruebas mínimas
-
-Añadir pruebas para comprobar al menos:
+Añadir pruebas para comprobar como mínimo:
 
 ```text
 1. cálculo de Psat mediante Antoine;
@@ -526,21 +645,69 @@ Añadir pruebas para comprobar al menos:
 10. error controlado cuando no exista convergencia.
 ```
 
-Para la prueba de duplicados:
+Los casos de prueba numéricos deben utilizar los mismos resultados esperados de la implementación actual.
 
-```text
-Benceno
-Tolueno
-Benceno
-```
-
-debe producir un error de validación y el solver no debe ejecutarse.
+Una refactorización arquitectónica se considera válida solamente si los casos numéricos existentes continúan produciendo resultados equivalentes dentro de la precisión utilizada actualmente.
 
 ---
 
-# 19. Resultado esperado
+# 21. Prueba de regresión obligatoria
 
-Al finalizar, el flujo debe ser:
+Antes y después de integrar este módulo:
+
+1. seleccionar uno o más casos conocidos del repositorio original;
+2. guardar las mismas entradas;
+3. guardar `T_burbuja`;
+4. guardar `T_rocio`;
+5. ejecutar los mismos casos después de la integración;
+6. comparar resultados.
+
+Debe cumplirse conceptualmente:
+
+```text
+resultado_original ≈ resultado_integrado
+```
+
+La integración no debe introducir cambios intencionales en los resultados.
+
+Si aparece una diferencia significativa:
+
+```text
+DETENER
+```
+
+y revisar la integración antes de continuar.
+
+No ajustar las ecuaciones para hacer coincidir resultados.
+
+Primero identificar la causa estructural o de transferencia de datos.
+
+---
+
+# 22. Prioridad de instrucciones
+
+Cuando exista conflicto entre una mejora arquitectónica y la lógica matemática existente:
+
+```text
+1. conservar la lógica matemática;
+2. adaptar la arquitectura;
+```
+
+Nunca al revés.
+
+Cuando exista conflicto entre una recomendación de refactorización y los resultados actuales:
+
+```text
+conservar los resultados actuales.
+```
+
+No realizar mejoras matemáticas no solicitadas.
+
+---
+
+# 23. Resultado esperado
+
+El flujo final debe permanecer:
 
 ```text
 Usuario selecciona cantidad de componentes
@@ -559,13 +726,21 @@ Validar que no haya sustancias repetidas
         ↓
 Consultar A, B, C y propiedades desde SQLite
         ↓
-Calcular temperatura de burbuja
+Ejecutar lógica ACTUAL de temperatura de burbuja
         ↓
-Calcular temperatura de rocío
+Ejecutar lógica ACTUAL de temperatura de rocío
         ↓
 Mostrar constantes y procedimiento
         ↓
 Mostrar T_burbuja y T_rocio
 ```
 
-La experiencia funcional debe mantenerse equivalente al repositorio original, reemplazando únicamente el diccionario estático por SQLite y evitando componentes duplicados.
+La arquitectura puede cambiar.
+
+La interfaz puede cambiar.
+
+El acceso a datos puede cambiar.
+
+La organización interna puede cambiar.
+
+**La lógica de cálculo no debe cambiar.**

@@ -375,7 +375,7 @@ Rop = valor introducido por el usuario
 Validación obligatoria:
 
 ``` text
-Rop >= Rmin
+Rop > Rmin
 ```
 
 Si:
@@ -386,6 +386,22 @@ Rop < Rmin
 
 no continuar con el cálculo de etapas y mostrar que la columna no puede
 operar con una relación de reflujo inferior al reflujo mínimo.
+
+Si:
+
+``` text
+Rop == Rmin
+```
+
+Realizar:
+
+``` text
+if Rop = Rmin + tol:
+    raise RefluxError(
+        "Rop debe ser diferente a Rmin para obtener un número finito de etapas."
+    )
+
+```
 
 ## 9. LOZE operacional
 
