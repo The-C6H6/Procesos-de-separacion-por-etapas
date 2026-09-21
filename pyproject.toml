@@ -4,7 +4,7 @@ version = "0.1.0"
 description =  "Aplicación educativa para procesos de separación por etapas en Ingeniería Química"
 readme = "README.md"
 authors = [
-    { name = "Diego Vázquez", email = "C6H6_X@proton.me" }
+    { name = "Diego Vázquez", email = "soporte.tuapp.c6h6@gmail.com" }
 ]
 requires-python = ">=3.13"
 dependencies = [
