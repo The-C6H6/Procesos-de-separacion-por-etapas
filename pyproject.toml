@@ -1,7 +1,7 @@
 [project]
 name = "destilacion-playstore"
 version = "0.1.0"
-description = "Add your description here"
+description =  "Aplicación educativa para procesos de separación por etapas en Ingeniería Química"
 readme = "README.md"
 authors = [
     { name = "Diego Vázquez", email = "C6H6_X@proton.me" }
@@ -16,8 +16,6 @@ dependencies = [
     "sympy>=1.14.0",
 ]
 
-[project.scripts]
-destilacion-playstore = "destilacion_playstore:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
