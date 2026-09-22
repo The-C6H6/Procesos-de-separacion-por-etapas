@@ -31,3 +31,9 @@
   direction "Column on paper": dark process headers over light work surfaces.
 - Excel exports must contain cell formulas and two native smoothed scatter
   charts with markers; chart screenshots are reserved for the PDF export.
+- The ideal feature exposes `CalculateIdealEquilibrium`, immutable result
+  models, Flet-independent procedure/chart data builders, and byte exporters.
+- Flet 1.0.0 uses `ShareFile.from_bytes()` with `Share.share_files()` for the
+  immediate native share flow and `Screenshot.capture()` for PDF chart images.
+- The application shell owns one read-only SQLite connection for its lifetime
+  and closes it from the page disconnect callback.
