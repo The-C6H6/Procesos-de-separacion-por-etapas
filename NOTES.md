@@ -21,3 +21,7 @@
   Antoine, thermophysical, Van Laar, capability, and SELECT tools.
 - Phase 0 decisions and regression anchors are documented in
   `docs/superpowers/specs/2026-09-21-phase-0-foundation-design.md`.
+- Phase 1 data access exposes injected-connection repositories for components,
+  Antoine, thermophysical properties, Van Laar pairs, and pair capabilities.
+- Repository identifiers accept component ID, slug, Spanish name, or English
+  name. Missing components and missing property sets use distinct exceptions.

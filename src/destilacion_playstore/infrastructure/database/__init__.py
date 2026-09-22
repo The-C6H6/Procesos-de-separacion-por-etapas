@@ -5,6 +5,9 @@ from destilacion_playstore.infrastructure.database.connection import (
     DEFAULT_DB_PATH,
     get_connection,
 )
+from destilacion_playstore.infrastructure.database.interaction_repository import (
+    InteractionRepository,
+)
 from destilacion_playstore.infrastructure.database.property_repository import (
     PropertyRepository,
 )
@@ -12,6 +15,7 @@ from destilacion_playstore.infrastructure.database.property_repository import (
 __all__ = [
     "ComponentRepository",
     "DEFAULT_DB_PATH",
+    "InteractionRepository",
     "PropertyRepository",
     "get_connection",
 ]
