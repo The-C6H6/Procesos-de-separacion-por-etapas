@@ -1,0 +1,1 @@
+"""Ideal binary equilibrium feature."""
