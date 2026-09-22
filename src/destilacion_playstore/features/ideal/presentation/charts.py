@@ -75,7 +75,7 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
             title_size=28,
             label_size=78,
             labels=[
-                fch.ChartAxisLabel(value=value, label=ft.Text(f"{value:.1f} °C"))
+                fch.ChartAxisLabel(value=value, label=f"{value:.1f} °C")
                 for value in temperature_ticks
             ],
         ),

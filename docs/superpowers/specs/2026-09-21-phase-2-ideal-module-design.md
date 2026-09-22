@@ -206,9 +206,9 @@ La pantalla utiliza la estructura aprobada `Laboratorio continuo`:
 ┌────────────────────────────┐
 │ ←  Equilibrio ideal        │
 ├────────────────────────────┤
-│ Componente A               │
+│ Componente 1               │
 │ [ Benceno              ▾ ] │
-│ Componente B               │
+│ Componente 2               │
 │ [ Tolueno              ▾ ] │
 │ Presión total              │
 │ [ 101.325 ] kPa            │
@@ -222,6 +222,10 @@ La pantalla utiliza la estructura aprobada `Laboratorio continuo`:
 │ [Exportar PDF] [Excel]     │
 └────────────────────────────┘
 ```
+
+El caso de uso ordena las selecciones mediante el punto normal de ebullición
+almacenado: `A` es el componente de menor temperatura y `B` el de mayor. En
+caso de igualdad se conserva el orden de selección.
 
 En pantallas anchas, entradas y resultados se distribuyen en dos columnas. La
 tabla admite desplazamiento horizontal. El procedimiento es retráctil y usa
@@ -288,11 +292,12 @@ El PDF se genera con `fpdf2` e incluye:
 - constantes utilizadas;
 - temperaturas de ebullición;
 - tabla de resultados con unidades;
-- ambas gráficas capturadas como PNG desde los controles Flet;
+- ambas gráficas vectoriales construidas desde el resultado estructurado;
 - procedimiento resumido.
 
-La paginación evita cortes ilegibles. El exportador recibe el resultado,
-procedimiento e imágenes; no ejecuta el solver.
+La paginación evita cortes ilegibles. El exportador recibe el resultado y el
+procedimiento, dibuja el dominio completo sin capturas Flet y no ejecuta el
+solver.
 
 ## Exportación Excel
 

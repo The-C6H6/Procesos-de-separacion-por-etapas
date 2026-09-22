@@ -34,13 +34,16 @@
   when needed to preserve complete pure-component endpoints. This exception
   does not automatically apply to other calculation modules.
 - Excel exports must contain cell formulas and two native smoothed scatter
-  charts with markers; chart screenshots are reserved for the PDF export.
+  charts with markers.
 - Ideal-equilibrium charts use a stable 1.45:1 aspect ratio, explicit axis
-  labels, and responsive width limits. PDF chart images are sized from their
-  intrinsic PNG dimensions so each chart remains on a single A4 page.
+  labels, and responsive width limits. PDF charts are drawn as vectors from
+  the structured result so the full domain always remains on one A4 page.
+- Ideal-equilibrium users select Component 1 and Component 2. The use case
+  assigns A to the lower stored normal boiling point and B to the higher one;
+  equal values preserve selection order.
 - The ideal feature exposes `CalculateIdealEquilibrium`, immutable result
   models, Flet-independent procedure/chart data builders, and byte exporters.
 - Flet 1.0.0 uses `ShareFile.from_bytes()` with `Share.share_files()` for the
-  immediate native share flow and `Screenshot.capture()` for PDF chart images.
+  immediate native share flow.
 - The application shell owns one read-only SQLite connection for its lifetime
   and closes it from the page disconnect callback.

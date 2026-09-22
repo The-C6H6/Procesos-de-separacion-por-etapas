@@ -34,8 +34,8 @@ class IdealView:
             ft.DropdownOption(key=component.slug, text=component.name_es.title())
             for component in use_case.list_components()
         ]
-        self.component_a = ft.Dropdown(label="Componente A", options=options, on_select=lambda _: self.inputs_changed())
-        self.component_b = ft.Dropdown(label="Componente B", options=options, on_select=lambda _: self.inputs_changed())
+        self.component_a = ft.Dropdown(label="Componente 1", options=options, on_select=lambda _: self.inputs_changed())
+        self.component_b = ft.Dropdown(label="Componente 2", options=options, on_select=lambda _: self.inputs_changed())
         self.pressure = ft.TextField(label="Presión total", value="101.325", suffix="kPa", on_change=lambda _: self.inputs_changed())
         self.error_banner = ft.Text(color="#B3261E")
         self.summary = ft.Text("Configura el sistema y calcula el equilibrio.")
@@ -116,8 +116,6 @@ class IdealView:
             outcome = await self._export_controller.export_pdf_and_share(
                 self.state,
                 build_pdf_procedure(self.state.result),
-                self.xy_screenshot,
-                self.txy_screenshot,
             )
             self.error_banner.value = outcome.message
         except ExportError as error:

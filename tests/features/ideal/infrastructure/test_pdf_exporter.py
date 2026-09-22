@@ -1,49 +1,21 @@
-import base64
-
 import pytest
 
-from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.features.ideal.infrastructure import pdf_exporter
 from destilacion_playstore.features.ideal.infrastructure.pdf_exporter import export_pdf
 from destilacion_playstore.features.ideal.presentation import procedure as procedure_module
-from destilacion_playstore.features.ideal.presentation.procedure import build_procedure
-
-
-PNG_BYTES = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-)
 
 
 def test_pdf_export_is_valid_and_contains_chart_pages(ideal_result) -> None:
     payload = export_pdf(
         ideal_result,
-        build_procedure(ideal_result),
-        PNG_BYTES,
-        PNG_BYTES,
+        procedure_module.build_pdf_procedure(ideal_result),
     )
 
     assert payload.startswith(b"%PDF-")
-    assert payload.count(b"/Type /Page") >= 2
-
-
-@pytest.mark.parametrize("xy,txy", [(b"", PNG_BYTES), (PNG_BYTES, b"")])
-def test_pdf_rejects_missing_chart_capture(ideal_result, xy, txy) -> None:
-    with pytest.raises(ExportError, match="gráfica"):
-        export_pdf(ideal_result, build_procedure(ideal_result), xy, txy)
-
-
-def test_pdf_maps_corrupt_chart_capture_to_export_error(ideal_result) -> None:
-    with pytest.raises(ExportError, match="PDF"):
-        export_pdf(
-            ideal_result,
-            build_procedure(ideal_result),
-            b"not-a-png",
-            PNG_BYTES,
-        )
+    assert payload.count(b"/Type /Page") >= 4
 
 
 def test_pdf_procedure_is_plain_and_readable(ideal_result) -> None:
-    assert hasattr(procedure_module, "build_pdf_procedure")
     procedure = procedure_module.build_pdf_procedure(ideal_result)
 
     assert "<br>" not in procedure
@@ -53,18 +25,21 @@ def test_pdf_procedure_is_plain_and_readable(ideal_result) -> None:
     assert "x_A = (P_total - Psat_B) / (Psat_A - Psat_B)" in procedure
 
 
-@pytest.mark.parametrize(
-    ("pixel_width", "pixel_height", "expected"),
-    [
-        (1000, 750, (180.0, 135.0)),
-        (800, 1200, (153.33333333333334, 230.0)),
-    ],
-)
-def test_pdf_chart_size_always_fits_one_page(pixel_width, pixel_height, expected) -> None:
-    assert hasattr(pdf_exporter, "_fit_image")
-    width, height = pdf_exporter._fit_image(pixel_width, pixel_height)
+def test_pdf_chart_mapping_keeps_full_domain_inside_plot() -> None:
+    assert hasattr(pdf_exporter, "_map_chart_points")
 
-    assert width == pytest.approx(expected[0])
-    assert height == pytest.approx(expected[1])
-    assert width <= 180
-    assert height <= 230
+    mapped = pdf_exporter._map_chart_points(
+        ((0.0, 0.0), (0.5, 0.5), (1.0, 1.0)),
+        x_min=0.0,
+        x_max=1.0,
+        y_min=0.0,
+        y_max=1.0,
+        left=30.0,
+        top=50.0,
+        width=150.0,
+        height=180.0,
+    )
+
+    assert mapped[0] == pytest.approx((30.0, 230.0))
+    assert mapped[1] == pytest.approx((105.0, 140.0))
+    assert mapped[2] == pytest.approx((180.0, 50.0))

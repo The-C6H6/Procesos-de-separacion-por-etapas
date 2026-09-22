@@ -53,20 +53,18 @@ def test_excel_generation_immediately_invokes_native_share(ideal_result) -> None
     assert outcome.shared
 
 
-def test_pdf_captures_both_charts_before_sharing(ideal_result) -> None:
+def test_pdf_is_generated_from_result_before_sharing(ideal_result) -> None:
     share = FakeShare(ft.ShareResultStatus.SUCCESS)
     captured = []
     controller = ExportController(
         share=share,
         excel_exporter=lambda _: b"xlsx",
-        pdf_exporter=lambda result, procedure, xy, txy: captured.append((xy, txy)) or b"pdf",
+        pdf_exporter=lambda result, procedure: captured.append((result, procedure)) or b"pdf",
     )
-    xy, txy = FakeScreenshot(b"xy"), FakeScreenshot(b"txy")
 
-    asyncio.run(controller.export_pdf_and_share(ready_state(ideal_result), "procedure", xy, txy))
+    asyncio.run(controller.export_pdf_and_share(ready_state(ideal_result), "procedure"))
 
-    assert captured == [(b"xy", b"txy")]
-    assert xy.calls == 1 and txy.calls == 1
+    assert captured == [(ideal_result, "procedure")]
     shared = share.calls[0][0][0]
     assert shared.name.endswith(".pdf")
     assert shared.data == b"pdf"

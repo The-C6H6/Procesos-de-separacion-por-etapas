@@ -23,7 +23,7 @@ class ExportController:
         *,
         share: Any,
         excel_exporter: Callable[[IdealEquilibriumResult], bytes],
-        pdf_exporter: Callable[[IdealEquilibriumResult, str, bytes, bytes], bytes],
+        pdf_exporter: Callable[[IdealEquilibriumResult, str], bytes],
     ) -> None:
         self._share = share
         self._excel_exporter = excel_exporter
@@ -86,15 +86,11 @@ class ExportController:
         self,
         state: IdealModuleState,
         procedure: str,
-        xy_screenshot: Any,
-        txy_screenshot: Any,
     ) -> ExportOutcome:
         result = self._result(state)
         state.is_exporting = True
         try:
-            xy_png = await xy_screenshot.capture(pixel_ratio=2.0)
-            txy_png = await txy_screenshot.capture(pixel_ratio=2.0)
-            data = self._pdf_exporter(result, procedure, xy_png, txy_png)
+            data = self._pdf_exporter(result, procedure)
             filename = f"equilibrio_ideal_{result.component_a.slug}_{result.component_b.slug}.pdf"
             return await self._share_bytes(
                 state,

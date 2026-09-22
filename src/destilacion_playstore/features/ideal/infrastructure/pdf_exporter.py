@@ -1,32 +1,17 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from collections.abc import Iterable
 
 from fpdf import FPDF
-from PIL import Image
 
 from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.features.ideal.domain.models import IdealEquilibriumResult
 
 
 PAGE_MARGIN_MM = 15
-CONTENT_WIDTH_MM = 180
 TABLE_WIDTHS_MM = (25, 35, 35, 25, 25, 35)
-
-
-def _fit_image(
-    pixel_width: int,
-    pixel_height: int,
-    max_width_mm: float = CONTENT_WIDTH_MM,
-    max_height_mm: float = 230,
-) -> tuple[float, float]:
-    aspect_ratio = pixel_width / pixel_height
-    if aspect_ratio >= max_width_mm / max_height_mm:
-        width = max_width_mm
-        height = width / aspect_ratio
-    else:
-        height = max_height_mm
-        width = height * aspect_ratio
-    return width, height
+PLOT_LEFT_MM = 32
+PLOT_TOP_MM = 44
+PLOT_WIDTH_MM = 158
+PLOT_HEIGHT_MM = 205
 
 
 def _latin1(text: str) -> str:
@@ -36,8 +21,36 @@ def _latin1(text: str) -> str:
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
+def _map_chart_points(
+    points: Iterable[tuple[float, float]],
+    *,
+    x_min: float,
+    x_max: float,
+    y_min: float,
+    y_max: float,
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+) -> tuple[tuple[float, float], ...]:
+    return tuple(
+        (
+            left + (x - x_min) * width / (x_max - x_min),
+            top + height - (y - y_min) * height / (y_max - y_min),
+        )
+        for x, y in points
+    )
+
+
 def _write_table_header(pdf: FPDF) -> None:
-    headers = ("T [grados C]", "Psat A [kPa]", "Psat B [kPa]", "x_A [-]", "y_A [-]", "alpha [-]")
+    headers = (
+        "T [grados C]",
+        "Psat A [kPa]",
+        "Psat B [kPa]",
+        "x_A [-]",
+        "y_A [-]",
+        "alpha [-]",
+    )
     pdf.set_x(PAGE_MARGIN_MM)
     pdf.set_fill_color(8, 124, 164)
     pdf.set_text_color(255, 255, 255)
@@ -55,7 +68,13 @@ def _write_results_table(pdf: FPDF, result: IdealEquilibriumResult) -> None:
         if pdf.will_page_break(7):
             pdf.add_page()
             pdf.set_font("Helvetica", "B", 14)
-            pdf.cell(0, 9, "Tabla de equilibrio (continuacion)", new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                0,
+                9,
+                "Tabla de equilibrio (continuacion)",
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
             _write_table_header(pdf)
         values = (
             f"{point.temperature_c:.3f}",
@@ -71,15 +90,141 @@ def _write_results_table(pdf: FPDF, result: IdealEquilibriumResult) -> None:
         pdf.ln()
 
 
-def _write_chart_page(pdf: FPDF, title: str, image_path: Path) -> None:
+def _draw_axes(
+    pdf: FPDF,
+    *,
+    x_title: str,
+    y_title: str,
+    y_min: float,
+    y_max: float,
+    y_decimals: int,
+) -> None:
+    left, top = PLOT_LEFT_MM, PLOT_TOP_MM
+    width, height = PLOT_WIDTH_MM, PLOT_HEIGHT_MM
+    pdf.set_draw_color(134, 158, 169)
+    pdf.set_line_width(0.25)
+    pdf.rect(left, top, width, height)
+    pdf.set_font("Helvetica", size=8)
+    pdf.set_text_color(23, 50, 64)
+    for index in range(6):
+        fraction = index / 5
+        x = left + fraction * width
+        pdf.line(x, top + height, x, top + height + 2)
+        pdf.set_xy(x - 5, top + height + 3)
+        pdf.cell(10, 4, f"{fraction:.1f}", align="C")
+    for index in range(5):
+        fraction = index / 4
+        value = y_min + fraction * (y_max - y_min)
+        y = top + height - fraction * height
+        pdf.line(left - 2, y, left, y)
+        pdf.set_xy(left - 18, y - 2)
+        pdf.cell(15, 4, f"{value:.{y_decimals}f}", align="R")
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_xy(left, top + height + 10)
+    pdf.cell(width, 5, x_title, align="C")
+    pdf.set_xy(PAGE_MARGIN_MM, top + height / 2)
+    pdf.cell(15, 5, y_title, align="C")
+
+
+def _draw_series(
+    pdf: FPDF,
+    points: Iterable[tuple[float, float]],
+    *,
+    x_min: float,
+    x_max: float,
+    y_min: float,
+    y_max: float,
+    color: tuple[int, int, int],
+) -> None:
+    mapped = _map_chart_points(
+        points,
+        x_min=x_min,
+        x_max=x_max,
+        y_min=y_min,
+        y_max=y_max,
+        left=PLOT_LEFT_MM,
+        top=PLOT_TOP_MM,
+        width=PLOT_WIDTH_MM,
+        height=PLOT_HEIGHT_MM,
+    )
+    pdf.set_draw_color(*color)
+    pdf.set_fill_color(*color)
+    pdf.set_line_width(0.8)
+    for start, end in zip(mapped, mapped[1:]):
+        pdf.line(*start, *end)
+    for x, y in mapped:
+        pdf.ellipse(x - 0.8, y - 0.8, 1.6, 1.6, style="F")
+
+
+def _write_xy_chart(pdf: FPDF, result: IdealEquilibriumResult) -> None:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.set_text_color(23, 50, 64)
-    pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
-    with Image.open(image_path) as image:
-        width, height = _fit_image(*image.size)
-    x = (pdf.w - width) / 2
-    pdf.image(image_path, x=x, y=35, w=width, h=height)
+    pdf.cell(0, 10, "Diagrama x-y", new_x="LMARGIN", new_y="NEXT")
+    _draw_axes(
+        pdf,
+        x_title="x_A [-]",
+        y_title="y_A [-]",
+        y_min=0,
+        y_max=1,
+        y_decimals=1,
+    )
+    _draw_series(
+        pdf,
+        ((point.x_a, point.y_a) for point in result.points),
+        x_min=0,
+        x_max=1,
+        y_min=0,
+        y_max=1,
+        color=(32, 201, 210),
+    )
+    _draw_series(
+        pdf,
+        ((0.0, 0.0), (1.0, 1.0)),
+        x_min=0,
+        x_max=1,
+        y_min=0,
+        y_max=1,
+        color=(23, 50, 64),
+    )
+
+
+def _write_txy_chart(pdf: FPDF, result: IdealEquilibriumResult) -> None:
+    temperatures = [point.temperature_c for point in result.points]
+    minimum = min(temperatures)
+    maximum = max(temperatures)
+    padding = max((maximum - minimum) * 0.04, 0.5)
+    y_min, y_max = minimum - padding, maximum + padding
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.set_text_color(23, 50, 64)
+    pdf.cell(0, 10, "Diagrama T-x-y", new_x="LMARGIN", new_y="NEXT")
+    _draw_axes(
+        pdf,
+        x_title="x_A, y_A [-]",
+        y_title="T [grados C]",
+        y_min=y_min,
+        y_max=y_max,
+        y_decimals=1,
+    )
+    _draw_series(
+        pdf,
+        ((point.x_a, point.temperature_c) for point in result.points),
+        x_min=0,
+        x_max=1,
+        y_min=y_min,
+        y_max=y_max,
+        color=(8, 124, 164),
+    )
+    _draw_series(
+        pdf,
+        ((point.y_a, point.temperature_c) for point in result.points),
+        x_min=0,
+        x_max=1,
+        y_min=y_min,
+        y_max=y_max,
+        color=(229, 57, 53),
+    )
 
 
 def _write_procedure(pdf: FPDF, procedure: str) -> None:
@@ -93,19 +238,12 @@ def _write_procedure(pdf: FPDF, procedure: str) -> None:
         is_heading = line == "PROCEDIMIENTO DE CALCULO" or (
             len(line) > 2 and line[0].isdigit() and line[1:3] == ". "
         )
-        pdf.set_font("Helvetica", "B" if is_heading else "", 15 if line == "PROCEDIMIENTO DE CALCULO" else 10)
+        font_size = 15 if line == "PROCEDIMIENTO DE CALCULO" else 10
+        pdf.set_font("Helvetica", "B" if is_heading else "", font_size)
         pdf.multi_cell(0, 6, _latin1(line), new_x="LMARGIN", new_y="NEXT")
 
 
-def export_pdf(
-    result: IdealEquilibriumResult,
-    procedure: str,
-    xy_chart_png: bytes,
-    txy_chart_png: bytes,
-) -> bytes:
-    if not xy_chart_png or not txy_chart_png:
-        raise ExportError("Falta la captura de una gráfica")
-
+def export_pdf(result: IdealEquilibriumResult, procedure: str) -> bytes:
     try:
         pdf = FPDF(format="A4")
         pdf.set_margins(PAGE_MARGIN_MM, PAGE_MARGIN_MM, PAGE_MARGIN_MM)
@@ -119,7 +257,8 @@ def export_pdf(
             0,
             6,
             _latin1(
-                f"Sistema: {result.component_a.name_es} + {result.component_b.name_es}\n"
+                f"Sistema: {result.component_a.name_es} (A) + "
+                f"{result.component_b.name_es} (B)\n"
                 f"Presion total: {result.pressure_kpa:.6g} kPa\n"
                 f"Temperatura de ebullicion A: {result.boiling_a_c:.4f} grados C\n"
                 f"Temperatura de ebullicion B: {result.boiling_b_c:.4f} grados C"
@@ -131,18 +270,9 @@ def export_pdf(
         pdf.set_font("Helvetica", "B", 13)
         pdf.cell(0, 9, "Resultados", new_x="LMARGIN", new_y="NEXT")
         _write_results_table(pdf, result)
-
-        with TemporaryDirectory() as directory:
-            xy_path = Path(directory) / "equilibrium_xy.png"
-            txy_path = Path(directory) / "equilibrium_txy.png"
-            xy_path.write_bytes(xy_chart_png)
-            txy_path.write_bytes(txy_chart_png)
-            _write_chart_page(pdf, "Diagrama x-y", xy_path)
-            _write_chart_page(pdf, "Diagrama T-x-y", txy_path)
-
+        _write_xy_chart(pdf, result)
+        _write_txy_chart(pdf, result)
         _write_procedure(pdf, procedure)
         return bytes(pdf.output())
-    except ExportError:
-        raise
     except Exception as error:
         raise ExportError("No se pudo generar el PDF") from error

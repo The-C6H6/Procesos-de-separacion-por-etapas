@@ -46,6 +46,14 @@ def test_execute_loads_properties_and_returns_regression_result(connection) -> N
     assert result.points[0].x_a == pytest.approx(1.0)
 
 
+def test_execute_assigns_a_to_the_lower_normal_boiling_point(connection) -> None:
+    result = build_use_case(connection).execute("toluene", "benzene", 101.325)
+
+    assert result.component_a.slug == "benzene"
+    assert result.component_b.slug == "toluene"
+    assert result.antoine_a.normal_boiling_point_c < result.antoine_b.normal_boiling_point_c
+
+
 def test_execute_rejects_same_identifier_before_property_lookup() -> None:
     components = Mock()
     properties = Mock()

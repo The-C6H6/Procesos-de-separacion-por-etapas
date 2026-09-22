@@ -34,10 +34,20 @@ class CalculateIdealEquilibrium:
             )
         first = self._components.get(component_a)
         second = self._components.get(component_b)
+        first_antoine = self._properties.get_antoine(first.id)
+        second_antoine = self._properties.get_antoine(second.id)
+        ordered = sorted(
+            ((first, first_antoine), (second, second_antoine)),
+            key=lambda item: item[1].normal_boiling_point_c,
+        )
+        (
+            (more_volatile, more_volatile_antoine),
+            (less_volatile, less_volatile_antoine),
+        ) = ordered
         return solve_ideal_equilibrium(
-            first,
-            second,
-            self._properties.get_antoine(first.id),
-            self._properties.get_antoine(second.id),
+            more_volatile,
+            less_volatile,
+            more_volatile_antoine,
+            less_volatile_antoine,
             pressure_kpa,
         )

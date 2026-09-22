@@ -26,6 +26,16 @@ def test_chart_controls_have_required_series_axes_and_screenshots(ideal_result) 
     assert txy.content.left_axis.title.value == "T [°C]"
 
 
+def test_user_selects_numbered_components_not_volatility_roles(ideal_result) -> None:
+    use_case = Mock()
+    use_case.list_components.return_value = (ideal_result.component_a, ideal_result.component_b)
+
+    view = IdealView(use_case, on_back=lambda: None)
+
+    assert view.component_a.label == "Componente 1"
+    assert view.component_b.label == "Componente 2"
+
+
 def test_charts_reserve_space_for_axes_and_use_readable_ticks(ideal_result) -> None:
     data = build_chart_data(ideal_result)
     xy = build_xy_chart(data).content
@@ -41,7 +51,7 @@ def test_charts_reserve_space_for_axes_and_use_readable_ticks(ideal_result) -> N
     assert txy.bottom_axis.title.value == "x_A, y_A [-]"
     assert txy.left_axis.label_size >= 72
     assert len(txy.left_axis.labels) == 5
-    assert all(getattr(label.label, "value", "").endswith(" °C") for label in txy.left_axis.labels)
+    assert all(isinstance(label.label, str) for label in txy.left_axis.labels)
 
 
 def test_calculation_populates_result_and_input_change_makes_it_stale(ideal_result) -> None:

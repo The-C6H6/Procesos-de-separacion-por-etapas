@@ -52,7 +52,8 @@ P_B0 = Psat_B(T)
 
 ## Entradas de usuario
 
-1. Dos sustancias seleccionadas mediante dos `Dropdown`.
+1. Dos sustancias seleccionadas como Componente 1 y Componente 2 mediante dos
+   `Dropdown`.
 2. Presión total del sistema mediante un `TextField`.
 
 La presión debe introducirse en:
@@ -68,6 +69,16 @@ P_T > 0
 ```
 
 Las dos sustancias deben ser diferentes.
+
+La aplicación asigna los roles después de consultar SQLite:
+
+```text
+A = componente con menor punto normal de ebullición
+B = componente con mayor punto normal de ebullición
+```
+
+Si ambos valores son iguales, conservar el orden seleccionado. El usuario no
+elige directamente los roles termodinámicos A y B.
 
 
 ## Datos desde SQLite
