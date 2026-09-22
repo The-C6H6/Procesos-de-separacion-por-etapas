@@ -53,6 +53,16 @@ class ExportController:
         message = "Archivo generado; usa Guardar archivo para conservarlo"
         return ExportOutcome(False, filename, message)
 
+    @staticmethod
+    async def save_pending_export(state: IdealModuleState, file_picker: Any) -> None:
+        if state.pending_export is None:
+            raise ExportError("No hay un archivo pendiente para guardar")
+        filename, data = state.pending_export
+        try:
+            await file_picker.save_file(file_name=filename, src_bytes=data)
+        except Exception as error:
+            raise ExportError("No se pudo guardar el archivo") from error
+
     async def export_excel_and_share(self, state: IdealModuleState) -> ExportOutcome:
         result = self._result(state)
         state.is_exporting = True
@@ -65,6 +75,10 @@ class ExportController:
                 data,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
+        except ExportError:
+            raise
+        except Exception as error:
+            raise ExportError("No se pudo generar o compartir el archivo") from error
         finally:
             state.is_exporting = False
 
@@ -88,5 +102,9 @@ class ExportController:
                 data,
                 "application/pdf",
             )
+        except ExportError:
+            raise
+        except Exception as error:
+            raise ExportError("No se pudo generar o compartir el archivo") from error
         finally:
             state.is_exporting = False

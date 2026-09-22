@@ -5,7 +5,7 @@ def build_procedure(result: IdealEquilibriumResult) -> str:
     example = result.points[len(result.points) // 2]
     return rf"""## Procedimiento
 
-**Sistema:** {result.component_a.name_es} (A) + {result.component_b.name_es} (B)  
+**Sistema:** {result.component_a.name_es} (A) + {result.component_b.name_es} (B)<br>
 **Presión total:** {result.pressure_kpa:.6g} kPa
 
 ### Constantes de Antoine

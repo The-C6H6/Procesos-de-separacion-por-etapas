@@ -29,6 +29,10 @@
   charts, procedure, PDF, formula-driven Excel, and native file sharing.
 - Phase 2 uses a feature-first layered architecture and the approved visual
   direction "Column on paper": dark process headers over light work surfaces.
+- The Phase 2 ideal-equilibrium solver intentionally uses stored Antoine
+  constants beyond their recorded temperature ranges, including above 104 °C,
+  when needed to preserve complete pure-component endpoints. This exception
+  does not automatically apply to other calculation modules.
 - Excel exports must contain cell formulas and two native smoothed scatter
   charts with markers; chart screenshots are reserved for the PDF export.
 - The ideal feature exposes `CalculateIdealEquilibrium`, immutable result

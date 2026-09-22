@@ -60,21 +60,24 @@ def export_pdf(
             pdf.cell(width, 6, value, border=1)
         pdf.ln()
 
-    with TemporaryDirectory() as directory:
-        xy_path = Path(directory) / "equilibrium_xy.png"
-        txy_path = Path(directory) / "equilibrium_txy.png"
-        xy_path.write_bytes(xy_chart_png)
-        txy_path.write_bytes(txy_chart_png)
-        for title, path in (("Diagrama x-y", xy_path), ("Diagrama T-x-y", txy_path)):
-            pdf.add_page()
-            pdf.set_font("Helvetica", "B", 14)
-            pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
-            pdf.image(path, x=15, w=180)
+    try:
+        with TemporaryDirectory() as directory:
+            xy_path = Path(directory) / "equilibrium_xy.png"
+            txy_path = Path(directory) / "equilibrium_txy.png"
+            xy_path.write_bytes(xy_chart_png)
+            txy_path.write_bytes(txy_chart_png)
+            for title, path in (("Diagrama x-y", xy_path), ("Diagrama T-x-y", txy_path)):
+                pdf.add_page()
+                pdf.set_font("Helvetica", "B", 14)
+                pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
+                pdf.image(path, x=15, w=180)
 
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, "Procedimiento", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", size=8)
-    plain = procedure.replace("$", "").replace("#", "").replace("*", "")
-    pdf.multi_cell(0, 4.5, _latin1(plain))
-    return bytes(pdf.output())
+        pdf.add_page()
+        pdf.set_font("Helvetica", "B", 14)
+        pdf.cell(0, 10, "Procedimiento", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=8)
+        plain = procedure.replace("$", "").replace("#", "").replace("*", "")
+        pdf.multi_cell(0, 4.5, _latin1(plain))
+        return bytes(pdf.output())
+    except Exception as error:
+        raise ExportError("No se pudo generar el PDF") from error

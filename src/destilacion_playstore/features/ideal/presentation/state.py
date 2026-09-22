@@ -32,6 +32,7 @@ class IdealModuleState:
     def update_inputs(self, inputs: InputSignature) -> None:
         if self.inputs is not None and inputs != self.inputs:
             self.is_stale = True
+            self.pending_export = None
 
     def preserve_export(self, filename: str, data: bytes) -> None:
         self.pending_export = (filename, data)

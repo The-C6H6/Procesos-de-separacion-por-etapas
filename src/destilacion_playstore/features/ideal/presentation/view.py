@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import flet as ft
 
+from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.core.theme import LAB_PAPER, MIDNIGHT_COLUMN, PROCESS_BLUE
 from destilacion_playstore.features.ideal.application.calculate_ideal_equilibrium import (
     CalculateIdealEquilibrium,
@@ -23,9 +24,11 @@ class IdealView:
         use_case: CalculateIdealEquilibrium,
         on_back: Callable[[], None],
         export_controller: "ExportController | None" = None,
+        file_picker: object | None = None,
     ) -> None:
         self._use_case = use_case
         self._export_controller = export_controller
+        self._file_picker = file_picker or ft.FilePicker()
         self.state = IdealModuleState()
         options = [
             ft.DropdownOption(key=component.slug, text=component.name_es.title())
@@ -46,6 +49,11 @@ class IdealView:
             "Exportar Excel",
             disabled=True,
             on_click=self._export_excel if export_controller else None,
+        )
+        self.save_export_button = ft.Button(
+            "Guardar archivo",
+            visible=False,
+            on_click=self._save_pending_export if export_controller else None,
         )
         self.control = ft.Container(
             bgcolor=LAB_PAPER,
@@ -71,6 +79,7 @@ class IdealView:
                     self.summary,
                     self.results,
                     ft.Row(controls=[self.export_pdf_button, self.export_excel_button]),
+                    self.save_export_button,
                 ],
             ),
         )
@@ -90,24 +99,50 @@ class IdealView:
         self._sync_export_buttons()
 
     async def _export_excel(self, _) -> None:
-        outcome = await self._export_controller.export_excel_and_share(self.state)
-        self.error_banner.value = outcome.message
+        self._set_exporting(True)
+        try:
+            outcome = await self._export_controller.export_excel_and_share(self.state)
+            self.error_banner.value = outcome.message
+        except ExportError as error:
+            self.error_banner.value = str(error)
+        finally:
+            self._set_exporting(False)
 
     async def _export_pdf(self, _) -> None:
         if self.state.result is None:
             return
-        outcome = await self._export_controller.export_pdf_and_share(
-            self.state,
-            build_procedure(self.state.result),
-            self.xy_screenshot,
-            self.txy_screenshot,
-        )
-        self.error_banner.value = outcome.message
+        self._set_exporting(True)
+        try:
+            outcome = await self._export_controller.export_pdf_and_share(
+                self.state,
+                build_procedure(self.state.result),
+                self.xy_screenshot,
+                self.txy_screenshot,
+            )
+            self.error_banner.value = outcome.message
+        except ExportError as error:
+            self.error_banner.value = str(error)
+        finally:
+            self._set_exporting(False)
+
+    async def _save_pending_export(self, _) -> None:
+        try:
+            await self._export_controller.save_pending_export(self.state, self._file_picker)
+        except ExportError as error:
+            self.error_banner.value = str(error)
+
+    def _set_exporting(self, exporting: bool) -> None:
+        if exporting:
+            self.export_pdf_button.disabled = True
+            self.export_excel_button.disabled = True
+        else:
+            self._sync_export_buttons()
 
     def _sync_export_buttons(self) -> None:
         disabled = not self.state.can_export
         self.export_pdf_button.disabled = disabled
         self.export_excel_button.disabled = disabled
+        self.save_export_button.visible = self.state.pending_export is not None
 
     def calculate(self) -> None:
         self.error_banner.value = ""

@@ -28,3 +28,13 @@ def test_pdf_export_is_valid_and_contains_chart_pages(ideal_result) -> None:
 def test_pdf_rejects_missing_chart_capture(ideal_result, xy, txy) -> None:
     with pytest.raises(ExportError, match="gráfica"):
         export_pdf(ideal_result, build_procedure(ideal_result), xy, txy)
+
+
+def test_pdf_maps_corrupt_chart_capture_to_export_error(ideal_result) -> None:
+    with pytest.raises(ExportError, match="PDF"):
+        export_pdf(
+            ideal_result,
+            build_procedure(ideal_result),
+            b"not-a-png",
+            PNG_BYTES,
+        )
