@@ -29,3 +29,9 @@ def test_catalog_uses_approved_dark_header_and_light_surface() -> None:
 
     assert view.bgcolor == LAB_PAPER
     assert view.content.controls[0].bgcolor == MIDNIGHT_COLUMN
+
+
+def test_catalog_stretches_every_method_card_to_the_available_width() -> None:
+    view = build_home_view(lambda: None)
+
+    assert view.content.horizontal_alignment == ft.CrossAxisAlignment.STRETCH

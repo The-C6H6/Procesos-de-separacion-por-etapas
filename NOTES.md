@@ -35,6 +35,9 @@
   does not automatically apply to other calculation modules.
 - Excel exports must contain cell formulas and two native smoothed scatter
   charts with markers; chart screenshots are reserved for the PDF export.
+- Ideal-equilibrium charts use a stable 1.45:1 aspect ratio, explicit axis
+  labels, and responsive width limits. PDF chart images are sized from their
+  intrinsic PNG dimensions so each chart remains on a single A4 page.
 - The ideal feature exposes `CalculateIdealEquilibrium`, immutable result
   models, Flet-independent procedure/chart data builders, and byte exporters.
 - Flet 1.0.0 uses `ShareFile.from_bytes()` with `Share.share_files()` for the

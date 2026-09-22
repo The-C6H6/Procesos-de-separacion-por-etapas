@@ -26,6 +26,24 @@ def test_chart_controls_have_required_series_axes_and_screenshots(ideal_result) 
     assert txy.content.left_axis.title.value == "T [°C]"
 
 
+def test_charts_reserve_space_for_axes_and_use_readable_ticks(ideal_result) -> None:
+    data = build_chart_data(ideal_result)
+    xy = build_xy_chart(data).content
+    txy = build_txy_chart(data).content
+
+    for chart in (xy, txy):
+        assert chart.aspect_ratio == 1.45
+        assert chart.margin == 12
+        assert chart.left_axis.label_size >= 44
+        assert chart.bottom_axis.label_size >= 34
+    assert [label.value for label in xy.bottom_axis.labels] == [0, 0.2, 0.4, 0.6, 0.8, 1]
+    assert [label.value for label in xy.left_axis.labels] == [0, 0.2, 0.4, 0.6, 0.8, 1]
+    assert txy.bottom_axis.title.value == "x_A, y_A [-]"
+    assert txy.left_axis.label_size >= 72
+    assert len(txy.left_axis.labels) == 5
+    assert all(getattr(label.label, "value", "").endswith(" °C") for label in txy.left_axis.labels)
+
+
 def test_calculation_populates_result_and_input_change_makes_it_stale(ideal_result) -> None:
     use_case = Mock()
     use_case.list_components.return_value = (ideal_result.component_a, ideal_result.component_b)
@@ -44,6 +62,22 @@ def test_calculation_populates_result_and_input_change_makes_it_stale(ideal_resu
     view.inputs_changed()
     assert view.state.is_stale
     assert view.export_pdf_button.disabled is True
+
+
+def test_calculated_charts_are_centered_and_width_limited_on_large_screens(ideal_result) -> None:
+    use_case = Mock()
+    use_case.list_components.return_value = (ideal_result.component_a, ideal_result.component_b)
+    use_case.execute.return_value = ideal_result
+    view = IdealView(use_case, on_back=lambda: None)
+    view.component_a.value = "benzene"
+    view.component_b.value = "toluene"
+    view.calculate()
+
+    chart_rows = [control for control in view.results.controls if isinstance(control, ft.ResponsiveRow)]
+
+    assert len(chart_rows) == 2
+    assert all(row.alignment == ft.MainAxisAlignment.CENTER for row in chart_rows)
+    assert all(row.controls[0].col["lg"] == 8 for row in chart_rows)
 
 
 def test_expected_error_is_shown_without_traceback(ideal_result) -> None:
@@ -70,6 +104,8 @@ def test_export_actions_are_wired_when_controller_is_supplied(ideal_result) -> N
 
     assert view.export_pdf_button.on_click is not None
     assert view.export_excel_button.on_click is not None
+    assert view.export_pdf_button.content == "Generar y compartir PDF"
+    assert view.export_excel_button.content == "Generar y compartir Excel"
 
 
 def test_export_button_is_disabled_while_native_share_is_open(ideal_result) -> None:

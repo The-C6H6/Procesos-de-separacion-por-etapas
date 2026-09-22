@@ -11,7 +11,7 @@ from destilacion_playstore.features.ideal.application.calculate_ideal_equilibriu
 
 from .chart_data import build_chart_data
 from .charts import build_txy_chart, build_xy_chart
-from .procedure import build_procedure
+from .procedure import build_pdf_procedure, build_procedure
 from .state import IdealModuleState
 
 if TYPE_CHECKING:
@@ -41,12 +41,12 @@ class IdealView:
         self.summary = ft.Text("Configura el sistema y calcula el equilibrio.")
         self.results = ft.Column()
         self.export_pdf_button = ft.Button(
-            "Exportar PDF",
+            "Generar y compartir PDF",
             disabled=True,
             on_click=self._export_pdf if export_controller else None,
         )
         self.export_excel_button = ft.Button(
-            "Exportar Excel",
+            "Generar y compartir Excel",
             disabled=True,
             on_click=self._export_excel if export_controller else None,
         )
@@ -115,7 +115,7 @@ class IdealView:
         try:
             outcome = await self._export_controller.export_pdf_and_share(
                 self.state,
-                build_procedure(self.state.result),
+                build_pdf_procedure(self.state.result),
                 self.xy_screenshot,
                 self.txy_screenshot,
             )
@@ -161,6 +161,9 @@ class IdealView:
         chart_data = build_chart_data(result)
         self.xy_screenshot = build_xy_chart(chart_data)
         self.txy_screenshot = build_txy_chart(chart_data)
+        chart_columns = {"xs": 12, "sm": 12, "md": 10, "lg": 8, "xl": 7}
+        self.xy_screenshot.col = chart_columns
+        self.txy_screenshot.col = chart_columns
         table = ft.DataTable(
             columns=[ft.DataColumn(ft.Text(value)) for value in ("T [°C]", "P_A°", "P_B°", "x_A", "y_A", "alpha")],
             rows=[
@@ -173,8 +176,8 @@ class IdealView:
         )
         self.results.controls = [
             ft.Text("Gráficas", size=18, weight=ft.FontWeight.BOLD),
-            self.xy_screenshot,
-            self.txy_screenshot,
+            ft.ResponsiveRow(controls=[self.xy_screenshot], alignment=ft.MainAxisAlignment.CENTER),
+            ft.ResponsiveRow(controls=[self.txy_screenshot], alignment=ft.MainAxisAlignment.CENTER),
             ft.Text("Tabla", size=18, weight=ft.FontWeight.BOLD),
             ft.Row(controls=[table], scroll=ft.ScrollMode.AUTO),
             ft.ExpansionTile(title=ft.Text("Ver procedimiento"), controls=[ft.Markdown(build_procedure(result))]),

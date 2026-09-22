@@ -67,6 +67,10 @@ def test_pdf_captures_both_charts_before_sharing(ideal_result) -> None:
 
     assert captured == [(b"xy", b"txy")]
     assert xy.calls == 1 and txy.calls == 1
+    shared = share.calls[0][0][0]
+    assert shared.name.endswith(".pdf")
+    assert shared.data == b"pdf"
+    assert shared.mime_type == "application/pdf"
 
 
 def test_unavailable_share_preserves_generated_file(ideal_result) -> None:

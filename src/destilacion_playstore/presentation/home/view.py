@@ -69,5 +69,6 @@ def build_home_view(on_open_ideal: Callable[[], None]) -> ft.Container:
             controls=[header, *cards],
             spacing=12,
             scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         ),
     )
