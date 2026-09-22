@@ -25,3 +25,9 @@
   Antoine, thermophysical properties, Van Laar pairs, and pair capabilities.
 - Repository identifiers accept component ID, slug, Spanish name, or English
   name. Missing components and missing property sets use distinct exceptions.
+- Phase 2 covers the complete ideal-equilibrium module: catalog, Flet UI,
+  charts, procedure, PDF, formula-driven Excel, and native file sharing.
+- Phase 2 uses a feature-first layered architecture and the approved visual
+  direction "Column on paper": dark process headers over light work surfaces.
+- Excel exports must contain cell formulas and two native smoothed scatter
+  charts with markers; chart screenshots are reserved for the PDF export.
