@@ -155,8 +155,9 @@ coincide con él.
 
 Solo se aceptan composiciones físicas en `[0, 1]`. Una tolerancia pequeña puede
 corregir exclusivamente ruido de coma flotante; no debe ocultar desviaciones
-materiales. No se extrapolan constantes Antoine fuera de sus intervalos de
-validez.
+materiales. Por instrucción explícita del usuario, este módulo utiliza las
+constantes Antoine almacenadas aunque una temperatura quede fuera del intervalo
+de validez registrado; no se bloquea por `t_min_c` o `t_max_c`.
 
 Las anclas de regresión y tolerancias de la especificación de Fase 0 siguen
 siendo contractuales.
@@ -169,7 +170,6 @@ Se validan explícitamente:
 - presión total positiva;
 - disponibilidad de Antoine para ambos componentes;
 - denominadores no degenerados;
-- temperaturas de ebullición dentro de los rangos Antoine;
 - presiones de saturación positivas;
 - composiciones y volatilidad físicamente válidas.
 

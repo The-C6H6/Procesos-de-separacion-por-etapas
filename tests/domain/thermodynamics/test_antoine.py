@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from destilacion_playstore.core.exceptions import AntoineRangeError, InvalidPressureError
+from destilacion_playstore.core.exceptions import InvalidPressureError
 from destilacion_playstore.domain.components.models import AntoineParameters
 from destilacion_playstore.domain.thermodynamics.antoine import (
     boiling_temperature_c,
@@ -29,6 +29,17 @@ def test_boiling_temperature_rejects_invalid_pressure(pressure: float) -> None:
         boiling_temperature_c(pressure, BENZENE)
 
 
-def test_saturation_pressure_rejects_temperature_outside_range() -> None:
-    with pytest.raises(AntoineRangeError):
-        saturation_pressure_kpa(BENZENE.t_max_c + 0.01, BENZENE)
+def test_saturation_pressure_uses_constants_outside_recorded_range() -> None:
+    temperature_c = BENZENE.t_max_c + 10.0
+    expected = math.exp(BENZENE.a - BENZENE.b / (temperature_c + BENZENE.c))
+
+    assert saturation_pressure_kpa(temperature_c, BENZENE) == pytest.approx(expected)
+
+
+def test_boiling_temperature_uses_constants_outside_recorded_range() -> None:
+    temperature_c = BENZENE.t_max_c + 10.0
+    pressure_kpa = math.exp(
+        BENZENE.a - BENZENE.b / (temperature_c + BENZENE.c)
+    )
+
+    assert boiling_temperature_c(pressure_kpa, BENZENE) == pytest.approx(temperature_c)

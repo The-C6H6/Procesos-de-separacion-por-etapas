@@ -140,7 +140,9 @@ A_A - ln(P_T) != 0
 A_B - ln(P_T) != 0
 ```
 
-Comprobar que:
+Los intervalos registrados deben mostrarse como metadatos, pero por instrucción
+explícita del proyecto no bloquean el cálculo ideal. Utilizar las constantes
+almacenadas aunque `Tboil` quede fuera de:
 
 ```text
 t_min_A <= Tboil_A <= t_max_A
@@ -148,11 +150,7 @@ t_min_A <= Tboil_A <= t_max_A
 t_min_B <= Tboil_B <= t_max_B
 ```
 
-Si alguna temperatura de ebullición queda fuera del rango de validez de
-Antoine, detener el cálculo y mostrar un mensaje controlado.
-
-No extrapolar automáticamente las constantes de Antoine fuera de su rango
-de validez.
+No detener el cálculo por esta condición.
 
 
 ## Secuencia de cálculo

@@ -1,7 +1,6 @@
 import math
 
 from destilacion_playstore.core.exceptions import (
-    AntoineRangeError,
     DegenerateEquilibriumError,
     InvalidPressureError,
 )
@@ -13,11 +12,7 @@ def saturation_pressure_kpa(
     parameters: AntoineParameters,
 ) -> float:
     if not math.isfinite(temperature_c):
-        raise AntoineRangeError("La temperatura debe ser finita")
-    if not parameters.t_min_c <= temperature_c <= parameters.t_max_c:
-        raise AntoineRangeError(
-            "La temperatura está fuera del intervalo de validez de Antoine"
-        )
+        raise ValueError("La temperatura debe ser finita")
     denominator = temperature_c + parameters.c
     if math.isclose(denominator, 0.0, abs_tol=1e-12):
         raise DegenerateEquilibriumError("El denominador de Antoine es cero")
@@ -34,8 +29,4 @@ def boiling_temperature_c(
     if math.isclose(denominator, 0.0, abs_tol=1e-12):
         raise DegenerateEquilibriumError("El denominador de Antoine es cero")
     temperature_c = parameters.b / denominator - parameters.c
-    if not parameters.t_min_c <= temperature_c <= parameters.t_max_c:
-        raise AntoineRangeError(
-            "La temperatura de ebullición está fuera del intervalo de Antoine"
-        )
     return temperature_c

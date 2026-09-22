@@ -17,7 +17,7 @@
 - Resolve SQLite from `__file__`; never from the current working directory.
 - Use `ln(Psat [kPa]) = A - B / (T [°C] + C)`.
 - Use a nominal temperature step of exactly `5.0 °C` and include both pure-component boiling endpoints.
-- Do not extrapolate Antoine parameters beyond `t_min_c <= T <= t_max_c`.
+- For the ideal module, use stored Antoine constants even outside their recorded `t_min_c` and `t_max_c` ranges, as explicitly directed by the user.
 - Solvers are synchronous, pure, and independent from Flet.
 - Procedure, charts, PDF, and Excel consume an existing result; they do not invoke the solver.
 - Excel calculated cells contain formulas and both charts are native `ScatterChart` objects, never PNG images.
@@ -100,7 +100,7 @@ tests/
 
 ## Review Focus
 
-- A positive pressure whose pure boiling point falls outside either Antoine range must fail with a controlled range error, not extrapolate.
+- A temperature outside a recorded Antoine range must still calculate from the stored constants so the complete binary curve retains both pure endpoints.
 - Nearly equal saturation pressures must raise a controlled degenerate-equilibrium error rather than divide by a tiny number.
 - Editing any input after a successful calculation must mark the state stale and prevent exporting the old result.
 - The final non-multiple-of-five temperature endpoint must appear exactly once in the solver result and in the Excel formula table.
