@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import flet as ft
 
@@ -12,14 +13,19 @@ from .charts import build_txy_chart, build_xy_chart
 from .procedure import build_procedure
 from .state import IdealModuleState
 
+if TYPE_CHECKING:
+    from .export_controller import ExportController
+
 
 class IdealView:
     def __init__(
         self,
         use_case: CalculateIdealEquilibrium,
         on_back: Callable[[], None],
+        export_controller: "ExportController | None" = None,
     ) -> None:
         self._use_case = use_case
+        self._export_controller = export_controller
         self.state = IdealModuleState()
         options = [
             ft.DropdownOption(key=component.slug, text=component.name_es.title())
@@ -31,8 +37,16 @@ class IdealView:
         self.error_banner = ft.Text(color="#B3261E")
         self.summary = ft.Text("Configura el sistema y calcula el equilibrio.")
         self.results = ft.Column()
-        self.export_pdf_button = ft.Button("Exportar PDF", disabled=True)
-        self.export_excel_button = ft.Button("Exportar Excel", disabled=True)
+        self.export_pdf_button = ft.Button(
+            "Exportar PDF",
+            disabled=True,
+            on_click=self._export_pdf if export_controller else None,
+        )
+        self.export_excel_button = ft.Button(
+            "Exportar Excel",
+            disabled=True,
+            on_click=self._export_excel if export_controller else None,
+        )
         self.control = ft.Container(
             bgcolor=LAB_PAPER,
             expand=True,
@@ -74,6 +88,21 @@ class IdealView:
         except ValueError:
             self.state.is_stale = self.state.result is not None
         self._sync_export_buttons()
+
+    async def _export_excel(self, _) -> None:
+        outcome = await self._export_controller.export_excel_and_share(self.state)
+        self.error_banner.value = outcome.message
+
+    async def _export_pdf(self, _) -> None:
+        if self.state.result is None:
+            return
+        outcome = await self._export_controller.export_pdf_and_share(
+            self.state,
+            build_procedure(self.state.result),
+            self.xy_screenshot,
+            self.txy_screenshot,
+        )
+        self.error_banner.value = outcome.message
 
     def _sync_export_buttons(self) -> None:
         disabled = not self.state.can_export

@@ -57,3 +57,14 @@ def test_expected_error_is_shown_without_traceback(ideal_result) -> None:
 
     assert "Presión inválida" in view.error_banner.value
     assert "Traceback" not in view.error_banner.value
+
+
+def test_export_actions_are_wired_when_controller_is_supplied(ideal_result) -> None:
+    use_case = Mock()
+    use_case.list_components.return_value = (ideal_result.component_a, ideal_result.component_b)
+    controller = Mock()
+
+    view = IdealView(use_case, on_back=lambda: None, export_controller=controller)
+
+    assert view.export_pdf_button.on_click is not None
+    assert view.export_excel_button.on_click is not None
