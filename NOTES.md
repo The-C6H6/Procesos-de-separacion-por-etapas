@@ -1,0 +1,23 @@
+# Project decisions
+
+- The project uses `src/data/propiedades.db` as the only source of physical
+  and thermodynamic properties. Production access must use SQLite read-only
+  mode, `PRAGMA query_only = ON`, and a path resolved from `__file__`.
+- Historical repositories are behavioral references only:
+  `The-C6H6/FUG-Destilacion` and
+  `The-C6H6/temperaturas-de-burbuja-y-rocio`.
+- Solvers return structured numeric results and must not depend on Flet
+  controls. Procedures, charts, PDF, and Excel consume existing results.
+- Project Antoine convention is
+  `ln(Psat [kPa]) = A - B / (T [°C] + C)`.
+- PDF generation uses `fpdf2`; PyPDF2 is not the report generator.
+- FUG uses explicit light-key and heavy-key selection. The historical
+  threshold-based key detection is not contractual behavior.
+- Root solving should prefer bracketed `scipy.optimize.brentq` inside the
+  intersection of Antoine validity ranges. The physical equations and
+  regression results remain invariant.
+- The verified development MCP server is `sqlite_propiedades` at
+  `http://127.0.0.1:8765/mcp`. It exposes read-only schema, component,
+  Antoine, thermophysical, Van Laar, capability, and SELECT tools.
+- Phase 0 decisions and regression anchors are documented in
+  `docs/superpowers/specs/2026-09-21-phase-0-foundation-design.md`.
