@@ -1,3 +1,28 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
+# Modelo y razonamiento
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+model_reasoning_summary = "detailed"
+
+# Seguridad
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+approvals_reviewer = "auto_review"
+
+# Busqueda web
+web_search = "live"
+
+# Comunicacion
+personality = "pragmatic"
+
+
+
+
+
+
+
+
 [mcp_servers.sqlite_propiedades]
 url = "http://127.0.0.1:8765/mcp"
 
