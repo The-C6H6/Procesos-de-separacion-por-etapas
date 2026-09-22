@@ -1,0 +1,118 @@
+from collections.abc import Callable
+
+import flet as ft
+
+from destilacion_playstore.core.theme import LAB_PAPER, MIDNIGHT_COLUMN, PROCESS_BLUE
+from destilacion_playstore.features.ideal.application.calculate_ideal_equilibrium import (
+    CalculateIdealEquilibrium,
+)
+
+from .chart_data import build_chart_data
+from .charts import build_txy_chart, build_xy_chart
+from .procedure import build_procedure
+from .state import IdealModuleState
+
+
+class IdealView:
+    def __init__(
+        self,
+        use_case: CalculateIdealEquilibrium,
+        on_back: Callable[[], None],
+    ) -> None:
+        self._use_case = use_case
+        self.state = IdealModuleState()
+        options = [
+            ft.DropdownOption(key=component.slug, text=component.name_es.title())
+            for component in use_case.list_components()
+        ]
+        self.component_a = ft.Dropdown(label="Componente A", options=options, on_select=lambda _: self.inputs_changed())
+        self.component_b = ft.Dropdown(label="Componente B", options=options, on_select=lambda _: self.inputs_changed())
+        self.pressure = ft.TextField(label="Presión total", value="101.325", suffix="kPa", on_change=lambda _: self.inputs_changed())
+        self.error_banner = ft.Text(color="#B3261E")
+        self.summary = ft.Text("Configura el sistema y calcula el equilibrio.")
+        self.results = ft.Column()
+        self.export_pdf_button = ft.Button("Exportar PDF", disabled=True)
+        self.export_excel_button = ft.Button("Exportar Excel", disabled=True)
+        self.control = ft.Container(
+            bgcolor=LAB_PAPER,
+            expand=True,
+            content=ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    ft.Container(
+                        bgcolor=MIDNIGHT_COLUMN,
+                        padding=16,
+                        content=ft.Row(
+                            controls=[
+                                ft.IconButton(ft.Icons.ARROW_BACK, on_click=lambda _: on_back()),
+                                ft.Text("Equilibrio ideal", color="#FFFFFF", size=22, weight=ft.FontWeight.BOLD),
+                            ]
+                        ),
+                    ),
+                    self.component_a,
+                    self.component_b,
+                    self.pressure,
+                    ft.Button("Calcular equilibrio", bgcolor=PROCESS_BLUE, color="#FFFFFF", on_click=lambda _: self.calculate()),
+                    self.error_banner,
+                    self.summary,
+                    self.results,
+                    ft.Row(controls=[self.export_pdf_button, self.export_excel_button]),
+                ],
+            ),
+        )
+
+    def _signature(self) -> tuple[str, str, float]:
+        return (
+            self.component_a.value or "",
+            self.component_b.value or "",
+            float(self.pressure.value or "nan"),
+        )
+
+    def inputs_changed(self) -> None:
+        try:
+            self.state.update_inputs(self._signature())
+        except ValueError:
+            self.state.is_stale = self.state.result is not None
+        self._sync_export_buttons()
+
+    def _sync_export_buttons(self) -> None:
+        disabled = not self.state.can_export
+        self.export_pdf_button.disabled = disabled
+        self.export_excel_button.disabled = disabled
+
+    def calculate(self) -> None:
+        self.error_banner.value = ""
+        try:
+            signature = self._signature()
+            result = self._use_case.execute(*signature)
+        except (ValueError, LookupError) as error:
+            self.error_banner.value = str(error)
+            self._sync_export_buttons()
+            return
+        self.state.accept_result(signature, result)
+        self.summary.value = (
+            f"Teb A: {result.boiling_a_c:.4f} °C · "
+            f"Teb B: {result.boiling_b_c:.4f} °C · {len(result.points)} puntos"
+        )
+        chart_data = build_chart_data(result)
+        self.xy_screenshot = build_xy_chart(chart_data)
+        self.txy_screenshot = build_txy_chart(chart_data)
+        table = ft.DataTable(
+            columns=[ft.DataColumn(ft.Text(value)) for value in ("T [°C]", "P_A°", "P_B°", "x_A", "y_A", "alpha")],
+            rows=[
+                ft.DataRow(cells=[ft.DataCell(ft.Text(value)) for value in (
+                    f"{point.temperature_c:.3f}", f"{point.psat_a_kpa:.3f}", f"{point.psat_b_kpa:.3f}",
+                    f"{point.x_a:.5f}", f"{point.y_a:.5f}", f"{point.alpha:.5f}",
+                )])
+                for point in result.points
+            ],
+        )
+        self.results.controls = [
+            ft.Text("Gráficas", size=18, weight=ft.FontWeight.BOLD),
+            self.xy_screenshot,
+            self.txy_screenshot,
+            ft.Text("Tabla", size=18, weight=ft.FontWeight.BOLD),
+            ft.Row(controls=[table], scroll=ft.ScrollMode.AUTO),
+            ft.ExpansionTile(title=ft.Text("Ver procedimiento"), controls=[ft.Markdown(build_procedure(result))]),
+        ]
+        self._sync_export_buttons()
