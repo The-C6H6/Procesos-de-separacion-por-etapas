@@ -48,3 +48,8 @@ def test_get_thermophysical_preserves_units(repository) -> None:
 def test_known_component_without_thermophysical_data_is_controlled(repository) -> None:
     with pytest.raises(PropertyNotAvailableError, match="termofísicas"):
         repository.get_thermophysical("1_4_dioxane")
+
+
+def test_incomplete_thermophysical_data_is_not_returned_as_complete(repository) -> None:
+    with pytest.raises(PropertyNotAvailableError, match="termofísicas"):
+        repository.get_thermophysical("acetic_anhydride")

@@ -53,7 +53,7 @@ class PropertyRepository:
             """,
             (component_id,),
         ).fetchone()
-        if row is None:
+        if row is None or row["delta_h_vap_kj_kmol"] is None:
             raise PropertyNotAvailableError(
                 f"Propiedades termofísicas no disponibles para: {identifier}"
             )
