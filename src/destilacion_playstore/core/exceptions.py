@@ -8,3 +8,27 @@ class PropertyNotAvailableError(LookupError):
 
 class PairNotAvailableError(LookupError):
     """Raised when a binary interaction pair is unavailable."""
+
+
+class CalculationError(ValueError):
+    """Base class for controlled calculation failures."""
+
+
+class InvalidPressureError(CalculationError):
+    """Raised when pressure is not finite and positive."""
+
+
+class AntoineRangeError(CalculationError):
+    """Raised when Antoine parameters would be extrapolated."""
+
+
+class DegenerateEquilibriumError(CalculationError):
+    """Raised when an equilibrium denominator is numerically singular."""
+
+
+class InvalidComponentSelectionError(CalculationError):
+    """Raised when a binary calculation receives the same component twice."""
+
+
+class ExportError(RuntimeError):
+    """Raised when a result cannot be exported safely."""
