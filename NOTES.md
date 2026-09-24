@@ -59,3 +59,11 @@
 - The Phase 3 Excel export is hybrid: `brentq` temperatures are stored numeric
   results, direct calculations remain Excel formulas, and both charts are
   native smoothed scatter charts with markers.
+- Phase 3 is implemented under `features/nonideal` with pure Van Laar/domain
+  calculations, an application use case, dependent Flet selectors, reusable
+  chart/procedure projections, vector PDF, hybrid Excel, and native sharing.
+- The nonideal catalog derives both selector lists from `list_ready_pairs()`;
+  changing Component 1 clears an incompatible Component 2 and stales any
+  previous result.
+- A nonideal calculation returns all eleven compositions or raises a controlled
+  root/range error. Presentation and both exporters consume that same result.
