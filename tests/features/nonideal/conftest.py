@@ -5,6 +5,9 @@ from destilacion_playstore.domain.components.models import (
     Component,
     VanLaarPair,
 )
+from destilacion_playstore.features.nonideal.domain.solver import (
+    solve_nonideal_equilibrium,
+)
 
 
 @pytest.fixture
@@ -25,3 +28,8 @@ def ready_nonideal_inputs() -> dict[str, object]:
         "selected_component_1": acetone,
         "selected_component_2": chloroform,
     }
+
+
+@pytest.fixture
+def nonideal_result(ready_nonideal_inputs):
+    return solve_nonideal_equilibrium(**ready_nonideal_inputs)
