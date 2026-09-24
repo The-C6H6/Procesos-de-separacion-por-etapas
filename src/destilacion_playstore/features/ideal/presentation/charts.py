@@ -59,10 +59,11 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
     maximum = max(temperatures)
     span = maximum - minimum
     padding = max(span * 0.04, 0.5)
+    
     temperature_ticks = tuple(minimum + span * index / 4 for index in range(5))
     chart = fch.LineChart(
         data_series=[
-            _series(data.liquid_temperature, PROCESS_BLUE),
+            _series(data.liquid_temperature,  "#20C9D2"),
             _series(data.vapor_temperature, "#E53935"),
         ],
         min_x=0,
@@ -74,10 +75,9 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
             title=ft.Text("T [°C]"),
             title_size=28,
             label_size=78,
-            labels=[
-                fch.ChartAxisLabel(value=value, label=f"{value:.1f} °C")
-                for value in temperature_ticks
-            ],
+    label_spacing=5,
+    show_min=False,
+    show_max=False,
         ),
         aspect_ratio=1.45,
         margin=12,
