@@ -45,7 +45,7 @@ def build_procedure(result: NonidealEquilibriumResult) -> str:
 
 ### Antoine e intervalo común
 
-$$ln(P^{{sat}})=A-rac{{B}}{{T+C}}$$
+$$\ln(P^{{sat}})=A-\frac{{B}}{{T+C}}$$
 
 El intervalo común de Antoine es
 ${result.common_t_min_c:.4f}\ ^\circ C \leq T \leq {result.common_t_max_c:.4f}\ ^\circ C$.
@@ -59,7 +59,7 @@ $$\ln(\gamma_B)=A_{{21}}\left(\frac{{A_{{12}}x_A}}{{A_{{12}}x_A+A_{{21}}x_B}}\ri
 
 ### Raíz de saturación
 
-Para cada composición interior, `brentq` resuelve:
+Para cada composición interior, brentq resuelve:
 
 $$\gamma_Ax_AP_A^{{sat}}+\gamma_Bx_BP_B^{{sat}}-P_T=0$$
 

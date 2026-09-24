@@ -21,6 +21,8 @@ def test_markdown_procedure_contains_ordering_equations_and_endpoints(
         "Residual",
     ):
         assert fragment in text
+    assert "\x0c" not in text
+    assert r"\frac{B}{T+C}" in text
 
 
 def test_pdf_procedure_is_plain_and_readable(nonideal_result) -> None:
