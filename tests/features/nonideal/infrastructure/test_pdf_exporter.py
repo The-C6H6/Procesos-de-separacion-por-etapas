@@ -1,0 +1,58 @@
+import pytest
+
+from destilacion_playstore.features.nonideal.infrastructure import pdf_exporter
+from destilacion_playstore.features.nonideal.infrastructure.pdf_exporter import (
+    export_pdf,
+)
+from destilacion_playstore.features.nonideal.presentation.procedure import (
+    build_pdf_procedure,
+)
+
+
+def test_pdf_is_valid_and_contains_report_pages(nonideal_result) -> None:
+    procedure = build_pdf_procedure(nonideal_result)
+    payload = export_pdf(nonideal_result, procedure)
+
+    assert payload.startswith(b"%PDF-")
+    assert payload.count(b"/Type /Page") >= 4
+    for fragment in ("A12", "A21", "gamma_A", "PROCEDIMIENTO DE CALCULO"):
+        assert fragment in procedure
+
+
+def test_pdf_chart_mapping_keeps_full_domain_inside_plot() -> None:
+    mapped = pdf_exporter._map_chart_points(
+        ((0.0, 0.0), (0.5, 0.5), (1.0, 1.0)),
+        x_min=0.0,
+        x_max=1.0,
+        y_min=0.0,
+        y_max=1.0,
+        left=30.0,
+        top=50.0,
+        width=150.0,
+        height=180.0,
+    )
+
+    assert mapped[0] == pytest.approx((30.0, 230.0))
+    assert mapped[1] == pytest.approx((105.0, 140.0))
+    assert mapped[2] == pytest.approx((180.0, 50.0))
+
+
+def test_pdf_draws_diagonal_liquid_and_vapor_full_domains(
+    monkeypatch,
+    nonideal_result,
+) -> None:
+    drawn = []
+    original = pdf_exporter._draw_series
+
+    def capture(pdf, points, **kwargs):
+        values = tuple(points)
+        drawn.append(values)
+        return original(pdf, values, **kwargs)
+
+    monkeypatch.setattr(pdf_exporter, "_draw_series", capture)
+
+    export_pdf(nonideal_result, build_pdf_procedure(nonideal_result))
+
+    assert ((0.0, 0.0), (1.0, 1.0)) in drawn
+    assert any(series[0][0] == 0.0 and series[-1][0] == 1.0 for series in drawn)
+    assert len(drawn) == 4
