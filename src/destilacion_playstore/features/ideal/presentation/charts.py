@@ -45,6 +45,18 @@ def build_xy_chart(data: IdealChartData) -> ft.Screenshot:
         max_x=1,
         min_y=0,
         max_y=1,
+        horizontal_grid_lines=fch.ChartGridLines(
+            interval=0.1,
+            color=ft.Colors.GREY_300,
+            width=1,
+        ),
+
+        vertical_grid_lines=fch.ChartGridLines(
+            interval=0.1,
+            color=ft.Colors.GREY_300,
+            width=1,
+        ),
+
         bottom_axis=_composition_axis("x_A [-]", label_size=34),
         left_axis=_composition_axis("y_A [-]", label_size=44),
         aspect_ratio=1.45,
@@ -68,8 +80,21 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
         ],
         min_x=0,
         max_x=1,
+        horizontal_grid_lines=fch.ChartGridLines(
+                interval=5,
+                color=ft.Colors.GREY_300,
+                width=1,
+            ),
+        
+        vertical_grid_lines=fch.ChartGridLines(
+                interval=0.1,
+                color=ft.Colors.GREY_300,
+                width=1,
+            ),
+
         min_y=minimum - padding,
         max_y=maximum + padding,
+        
         bottom_axis=_composition_axis("x_A, y_A [-]", label_size=34),
         left_axis=fch.ChartAxis(
             title=ft.Text("T [°C]"),
