@@ -47,3 +47,15 @@
   immediate native share flow.
 - The application shell owns one read-only SQLite connection for its lifetime
   and closes it from the page disconnect callback.
+- Phase 3 covers complete binary nonideal equilibrium with Van Laar and full
+  parity with the ideal module. Its approved design is documented in
+  `docs/superpowers/specs/2026-09-23-phase-3-nonideal-module-design.md`.
+- Phase 3 uses dependent component selectors derived from ready Van Laar pairs.
+  The use case assigns A/B by normal boiling point and requests the interaction
+  parameters in that order so the repository can orient `A12/A21` in memory.
+- Nonideal interior temperatures use `brentq` strictly inside the intersection
+  of both Antoine validity ranges. A missing physical root stops the complete
+  calculation; no point is omitted and Antoine is not extrapolated.
+- The Phase 3 Excel export is hybrid: `brentq` temperatures are stored numeric
+  results, direct calculations remain Excel formulas, and both charts are
+  native smoothed scatter charts with markers.
