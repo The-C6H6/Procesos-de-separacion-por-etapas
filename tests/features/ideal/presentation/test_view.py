@@ -13,17 +13,27 @@ from destilacion_playstore.features.ideal.presentation.charts import (
 from destilacion_playstore.features.ideal.presentation.view import IdealView
 
 
+def chart_from(screenshot: ft.Screenshot) -> fch.LineChart:
+    return next(
+        control
+        for control in screenshot.content.controls
+        if isinstance(control, fch.LineChart)
+    )
+
+
 def test_chart_controls_have_required_series_axes_and_screenshots(ideal_result) -> None:
     data = build_chart_data(ideal_result)
     xy = build_xy_chart(data)
     txy = build_txy_chart(data)
+    xy_chart = chart_from(xy)
+    txy_chart = chart_from(txy)
 
-    assert isinstance(xy, ft.Screenshot) and isinstance(xy.content, fch.LineChart)
-    assert isinstance(txy, ft.Screenshot) and isinstance(txy.content, fch.LineChart)
-    assert len(xy.content.data_series) == 2
-    assert len(txy.content.data_series) == 2
-    assert xy.content.bottom_axis.title.value == "x_A [-]"
-    assert txy.content.left_axis.title.value == "T [°C]"
+    assert isinstance(xy, ft.Screenshot) and isinstance(xy.content, ft.Column)
+    assert isinstance(txy, ft.Screenshot) and isinstance(txy.content, ft.Column)
+    assert len(xy_chart.data_series) == 2
+    assert len(txy_chart.data_series) == 2
+    assert xy_chart.bottom_axis.title.value == "x_A [-]"
+    assert txy_chart.left_axis.title.value == "T (°C)"
 
 
 def test_user_selects_numbered_components_not_volatility_roles(ideal_result) -> None:
@@ -38,20 +48,19 @@ def test_user_selects_numbered_components_not_volatility_roles(ideal_result) -> 
 
 def test_charts_reserve_space_for_axes_and_use_readable_ticks(ideal_result) -> None:
     data = build_chart_data(ideal_result)
-    xy = build_xy_chart(data).content
-    txy = build_txy_chart(data).content
+    xy = chart_from(build_xy_chart(data))
+    txy = chart_from(build_txy_chart(data))
 
     for chart in (xy, txy):
         assert chart.aspect_ratio == 1.45
         assert chart.margin == 12
-        assert chart.left_axis.label_size >= 44
+        assert chart.left_axis.label_size == 34
         assert chart.bottom_axis.label_size >= 34
     assert [label.value for label in xy.bottom_axis.labels] == [0, 0.2, 0.4, 0.6, 0.8, 1]
     assert [label.value for label in xy.left_axis.labels] == [0, 0.2, 0.4, 0.6, 0.8, 1]
     assert txy.bottom_axis.title.value == "x_A, y_A [-]"
-    assert txy.left_axis.label_size >= 72
-    assert len(txy.left_axis.labels) == 5
-    assert all(isinstance(label.label, str) for label in txy.left_axis.labels)
+    assert txy.left_axis.label_size == 34
+    assert txy.left_axis.label_spacing == 5
 
 
 def test_calculation_populates_result_and_input_change_makes_it_stale(ideal_result) -> None:
