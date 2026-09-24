@@ -1,0 +1,50 @@
+import flet as ft
+import flet_charts as fch
+
+from destilacion_playstore.features.nonideal.presentation.chart_data import (
+    build_chart_data,
+)
+from destilacion_playstore.features.nonideal.presentation.charts import (
+    build_txy_chart,
+    build_xy_chart,
+)
+
+
+def _line_chart(screenshot: ft.Screenshot) -> fch.LineChart:
+    assert isinstance(screenshot.content, ft.Column)
+    chart = screenshot.content.controls[0]
+    assert isinstance(chart, fch.LineChart)
+    return chart
+
+
+def test_xy_chart_has_complete_domain_grid_tooltips_and_legend(
+    nonideal_result,
+) -> None:
+    screenshot = build_xy_chart(build_chart_data(nonideal_result))
+    chart = _line_chart(screenshot)
+
+    assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
+    assert chart.horizontal_grid_lines is not None
+    assert chart.vertical_grid_lines is not None
+    assert all(
+        point.tooltip is not None
+        for series in chart.data_series
+        for point in series.points
+    )
+    assert len(screenshot.content.controls) == 2
+
+
+def test_txy_chart_has_explicit_temperature_labels_and_requested_axes(
+    nonideal_result,
+) -> None:
+    screenshot = build_txy_chart(build_chart_data(nonideal_result))
+    chart = _line_chart(screenshot)
+    temperatures = [point.temperature_c for point in nonideal_result.points]
+
+    assert chart.bottom_axis.title.value == "x_A, y_A [-]"
+    assert chart.left_axis.title.value == "T (°C)"
+    assert len(chart.left_axis.labels) == 5
+    assert chart.min_y < min(temperatures)
+    assert chart.max_y > max(temperatures)
+    assert chart.data_series[0].color == "#20C9D2"
+    assert chart.data_series[1].color == "#E53935"
