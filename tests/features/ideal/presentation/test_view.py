@@ -63,6 +63,24 @@ def test_charts_reserve_space_for_axes_and_use_readable_ticks(ideal_result) -> N
     assert txy.left_axis.label_spacing == 5
 
 
+def test_chart_tooltips_show_both_point_coordinates(ideal_result) -> None:
+    data = build_chart_data(ideal_result)
+    xy = chart_from(build_xy_chart(data))
+    txy = chart_from(build_txy_chart(data))
+
+    xy_point = xy.data_series[0].points[1]
+    liquid_point = txy.data_series[0].points[1]
+    vapor_point = txy.data_series[1].points[1]
+
+    assert xy_point.tooltip.text == f"x={xy_point.x:.3f}, y={xy_point.y:.3f}"
+    assert liquid_point.tooltip.text == (
+        f"x={liquid_point.x:.3f}, y={liquid_point.y:.3f}"
+    )
+    assert vapor_point.tooltip.text == (
+        f"x={vapor_point.x:.3f}, y={vapor_point.y:.3f}"
+    )
+
+
 def test_calculation_populates_result_and_input_change_makes_it_stale(ideal_result) -> None:
     use_case = Mock()
     use_case.list_components.return_value = (ideal_result.component_a, ideal_result.component_b)

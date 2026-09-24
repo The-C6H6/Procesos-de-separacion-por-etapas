@@ -32,7 +32,7 @@ def _series(points: tuple[XYPoint, ...], color: str, *, curved: bool = True):
         point.x,
         point.y,
         tooltip=fch.LineChartDataPointTooltip(
-            text=f"{point.y:.3f}"
+            text=f"x={point.x:.3f}, y={point.y:.3f}"
         ),
     )
     for point in points
