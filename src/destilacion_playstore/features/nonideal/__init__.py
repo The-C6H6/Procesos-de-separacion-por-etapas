@@ -1,0 +1,1 @@
+"""Nonideal binary-equilibrium feature."""

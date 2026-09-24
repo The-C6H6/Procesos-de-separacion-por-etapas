@@ -30,5 +30,13 @@ class InvalidComponentSelectionError(CalculationError):
     """Raised when a binary calculation receives the same component twice."""
 
 
+class RootNotBracketedError(CalculationError):
+    """Raised when a physical root is absent from the allowed interval."""
+
+
+class ConvergenceError(CalculationError):
+    """Raised when a numerical solver cannot converge safely."""
+
+
 class ExportError(RuntimeError):
     """Raised when a result cannot be exported safely."""
