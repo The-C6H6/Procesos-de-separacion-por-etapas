@@ -13,7 +13,7 @@ from destilacion_playstore.core.theme import (
 
 METHODS = (
     ("ideal", "Equilibrio ideal", "Ley de Raoult · sistema binario", True),
-    ("nonideal", "Equilibrio no ideal", "Coeficientes de actividad", False),
+    ("nonideal", "Equilibrio no ideal", "Coeficientes de actividad", True),
     ("mccabe", "McCabe–Thiele", "Destilación binaria gráfica", False),
     ("fug", "Fenske–Underwood–Gilliland", "Diseño corto de columna", False),
     ("hunter_nash", "Hunter–Nash", "Extracción líquido–líquido", False),
@@ -21,13 +21,13 @@ METHODS = (
 )
 
 
-def _method_card(slug: str, title: str, subtitle: str, enabled: bool, on_open_ideal):
+def _method_card(slug: str, title: str, subtitle: str, enabled: bool, on_open):
     status = "Disponible →" if enabled else "Próximamente"
     side = ft.BorderSide(1, "#9FC0CB")
     return ft.Container(
         data=slug,
         disabled=not enabled,
-        on_click=(lambda _: on_open_ideal()) if enabled else None,
+        on_click=(lambda _: on_open()) if enabled else None,
         bgcolor="#FFFFFF" if enabled else "#EAF0F2",
         border=ft.Border(side, side, side, side),
         border_radius=14,
@@ -43,7 +43,10 @@ def _method_card(slug: str, title: str, subtitle: str, enabled: bool, on_open_id
     )
 
 
-def build_home_view(on_open_ideal: Callable[[], None]) -> ft.Container:
+def build_home_view(
+    on_open_ideal: Callable[[], None],
+    on_open_nonideal: Callable[[], None],
+) -> ft.Container:
     header = ft.Container(
         bgcolor=MIDNIGHT_COLUMN,
         border_radius=ft.BorderRadius(0, 0, 24, 24),
@@ -61,7 +64,11 @@ def build_home_view(on_open_ideal: Callable[[], None]) -> ft.Container:
             ]
         ),
     )
-    cards = [_method_card(*method, on_open_ideal) for method in METHODS]
+    callbacks = {"ideal": on_open_ideal, "nonideal": on_open_nonideal}
+    cards = [
+        _method_card(*method, callbacks.get(method[0], lambda: None))
+        for method in METHODS
+    ]
     return ft.Container(
         bgcolor=LAB_PAPER,
         expand=True,

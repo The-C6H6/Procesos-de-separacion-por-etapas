@@ -14,10 +14,26 @@ from destilacion_playstore.features.ideal.presentation.export_controller import 
     ExportController,
 )
 from destilacion_playstore.features.ideal.presentation.view import IdealView
+from destilacion_playstore.features.nonideal.application.calculate_nonideal_equilibrium import (
+    CalculateNonidealEquilibrium,
+)
+from destilacion_playstore.features.nonideal.infrastructure.excel_exporter import (
+    export_excel as export_nonideal_excel,
+)
+from destilacion_playstore.features.nonideal.infrastructure.pdf_exporter import (
+    export_pdf as export_nonideal_pdf,
+)
+from destilacion_playstore.features.nonideal.presentation.export_controller import (
+    ExportController as NonidealExportController,
+)
+from destilacion_playstore.features.nonideal.presentation.view import NonidealView
 from destilacion_playstore.infrastructure.database.component_repository import (
     ComponentRepository,
 )
 from destilacion_playstore.infrastructure.database.connection import get_connection
+from destilacion_playstore.infrastructure.database.interaction_repository import (
+    InteractionRepository,
+)
 from destilacion_playstore.infrastructure.database.property_repository import (
     PropertyRepository,
 )
@@ -36,6 +52,17 @@ class ApplicationShell:
             excel_exporter=export_excel,
             pdf_exporter=export_pdf,
         )
+        interactions = InteractionRepository(connection, components)
+        self._nonideal_use_case = CalculateNonidealEquilibrium(
+            components,
+            properties,
+            interactions,
+        )
+        self._nonideal_export_controller = NonidealExportController(
+            share=ft.Share(),
+            excel_exporter=export_nonideal_excel,
+            pdf_exporter=export_nonideal_pdf,
+        )
         self.current_screen = ""
 
     def _mount(self, control: ft.Control, screen: str) -> None:
@@ -45,7 +72,10 @@ class ApplicationShell:
         self.page.update()
 
     def show_home(self) -> None:
-        self._mount(build_home_view(self.show_ideal), "home")
+        self._mount(
+            build_home_view(self.show_ideal, self.show_nonideal),
+            "home",
+        )
 
     def show_ideal(self) -> None:
         view = IdealView(
@@ -54,6 +84,14 @@ class ApplicationShell:
             export_controller=self._export_controller,
         )
         self._mount(view.control, "ideal")
+
+    def show_nonideal(self) -> None:
+        view = NonidealView(
+            self._nonideal_use_case,
+            on_back=self.show_home,
+            export_controller=self._nonideal_export_controller,
+        )
+        self._mount(view.control, "nonideal")
 
     def close(self, _=None) -> None:
         self.connection.close()
