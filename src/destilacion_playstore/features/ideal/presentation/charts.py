@@ -58,9 +58,10 @@ def build_xy_chart(data: IdealChartData) -> ft.Screenshot:
         ),
 
         bottom_axis=_composition_axis("x_A [-]", label_size=34),
-        left_axis=_composition_axis("y_A [-]", label_size=44),
+        left_axis=_composition_axis("y_A [-]", label_size=34),
         aspect_ratio=1.45,
         margin=12,
+    
     )
     return ft.Screenshot(content=chart)
 
@@ -81,7 +82,7 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
         min_x=0,
         max_x=1,
         horizontal_grid_lines=fch.ChartGridLines(
-                interval=5,
+                interval=2.5,
                 color=ft.Colors.GREY_300,
                 width=1,
             ),
@@ -97,9 +98,9 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
         
         bottom_axis=_composition_axis("x_A, y_A [-]", label_size=34),
         left_axis=fch.ChartAxis(
-            title=ft.Text("T [°C]"),
+            title=ft.Text("T (°C)"),
             title_size=28,
-            label_size=78,
+            label_size=34,
     label_spacing=5,
     show_min=False,
     show_max=False,
@@ -107,4 +108,60 @@ def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
         aspect_ratio=1.45,
         margin=12,
     )
-    return ft.Screenshot(content=chart)
+
+
+    content = ft.Column(
+        controls=[
+           
+            chart,
+             _txy_legend(),
+        ],
+        spacing=5,
+    )
+
+    return ft.Screenshot(content=content)
+
+
+
+
+
+
+
+
+
+
+
+def _legend_item(color: str, text: str) -> ft.Row:
+    return ft.Row(
+        controls=[
+            ft.Container(
+                width=28,
+                height=4,
+                bgcolor=color,
+                border_radius=2,
+            ),
+            ft.Text(text, size=12),
+        ],
+        spacing=8,
+        tight=True,
+    )
+
+
+def _txy_legend() -> ft.Container:
+    return ft.Container(
+        content=ft.Row(
+            controls=[
+                _legend_item("#20C9D2", "Líquido (x_A)"),
+                _legend_item("#E53935", "Vapor (y_A)"),
+            ],
+            spacing=20,
+            alignment=ft.MainAxisAlignment.CENTER,
+        ),
+        bgcolor=ft.Colors.WHITE,
+        padding=10,
+        border=ft.Border.all(
+            1,
+            ft.Colors.GREY_300,
+        ),
+        border_radius=8,
+    )
