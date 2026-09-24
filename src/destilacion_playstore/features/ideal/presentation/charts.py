@@ -27,7 +27,16 @@ def _composition_axis(title: str, *, label_size: int) -> fch.ChartAxis:
 
 def _series(points: tuple[XYPoint, ...], color: str, *, curved: bool = True):
     return fch.LineChartData(
-        points=[fch.LineChartDataPoint(point.x, point.y) for point in points],
+        points=[
+    fch.LineChartDataPoint(
+        point.x,
+        point.y,
+        tooltip=fch.LineChartDataPointTooltip(
+            text=f"{point.y:.3f}"
+        ),
+    )
+    for point in points
+],
         color=color,
         curved=curved,
         stroke_width=2.5,
@@ -63,7 +72,16 @@ def build_xy_chart(data: IdealChartData) -> ft.Screenshot:
         margin=12,
     
     )
-    return ft.Screenshot(content=chart)
+    content = ft.Column(
+            controls=[
+               
+                chart,
+                 _xy_legend(),
+            ],
+            spacing=5,
+        )
+    
+    return ft.Screenshot(content=content)
 
 
 def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
@@ -153,6 +171,27 @@ def _txy_legend() -> ft.Container:
             controls=[
                 _legend_item("#20C9D2", "Líquido (x_A)"),
                 _legend_item("#E53935", "Vapor (y_A)"),
+            ],
+            spacing=20,
+            alignment=ft.MainAxisAlignment.CENTER,
+        ),
+        bgcolor=ft.Colors.WHITE,
+        padding=10,
+        border=ft.Border.all(
+            1,
+            ft.Colors.GREY_300,
+        ),
+        border_radius=8,
+    )
+
+
+
+def _xy_legend() -> ft.Container:
+    return ft.Container(
+        content=ft.Row(
+            controls=[
+                _legend_item("#20C9D2", "Curva de equilibrio"),
+                _legend_item(GRAPHITE, " Diagonal y_A = x_A"),
             ],
             spacing=20,
             alignment=ft.MainAxisAlignment.CENTER,
