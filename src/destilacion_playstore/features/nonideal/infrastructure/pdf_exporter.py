@@ -191,6 +191,8 @@ def _write_txy_chart(pdf: FPDF, result: NonidealEquilibriumResult) -> None:
     minimum, maximum = min(temperatures), max(temperatures)
     padding = max((maximum - minimum) * 0.04, 0.5)
     y_min, y_max = minimum - padding, maximum + padding
+    liquid_points = sorted(result.points, key=lambda point: point.x_a)
+    vapor_points = sorted(result.points, key=lambda point: point.y_a)
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.set_text_color(23, 50, 64)
@@ -200,7 +202,7 @@ def _write_txy_chart(pdf: FPDF, result: NonidealEquilibriumResult) -> None:
     _draw_axes(pdf, x_title="x_A, y_A [-]", y_title="T [grados C]", y_min=y_min, y_max=y_max, y_decimals=1)
     _draw_series(
         pdf,
-        ((point.x_a, point.temperature_c) for point in result.points),
+        ((point.x_a, point.temperature_c) for point in liquid_points),
         x_min=0,
         x_max=1,
         y_min=y_min,
@@ -209,7 +211,7 @@ def _write_txy_chart(pdf: FPDF, result: NonidealEquilibriumResult) -> None:
     )
     _draw_series(
         pdf,
-        ((point.y_a, point.temperature_c) for point in result.points),
+        ((point.y_a, point.temperature_c) for point in vapor_points),
         x_min=0,
         x_max=1,
         y_min=y_min,

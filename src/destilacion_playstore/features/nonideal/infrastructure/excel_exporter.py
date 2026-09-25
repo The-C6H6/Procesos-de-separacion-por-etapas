@@ -118,10 +118,36 @@ def _write_calculation(sheet, result: NonidealEquilibriumResult) -> tuple[int, i
     return first_row, last_row
 
 
-def _add_charts(sheet, first_row: int, last_row: int) -> None:
+def _add_charts(
+    sheet,
+    first_row: int,
+    last_row: int,
+    result: NonidealEquilibriumResult,
+) -> None:
     sheet["L11"], sheet["M11"] = "x diagonal", "y diagonal"
     sheet["L12"], sheet["M12"] = 0.0, 0.0
     sheet["L13"], sheet["M13"] = 1.0, 1.0
+
+    sheet["N11"], sheet["O11"] = "x_A gráfico", "T líquido gráfico"
+    sheet["Q11"], sheet["R11"] = "y_A gráfico", "T vapor gráfico"
+    liquid_indices = sorted(
+        range(len(result.points)),
+        key=lambda index: result.points[index].x_a,
+    )
+    vapor_indices = sorted(
+        range(len(result.points)),
+        key=lambda index: result.points[index].y_a,
+    )
+    for output_row, source_index in enumerate(liquid_indices, first_row):
+        source_row = first_row + source_index
+        sheet.cell(output_row, 14, f"=A{source_row}")
+        sheet.cell(output_row, 15, f"=E{source_row}")
+    for output_row, source_index in enumerate(vapor_indices, first_row):
+        source_row = first_row + source_index
+        sheet.cell(output_row, 17, f"=H{source_row}")
+        sheet.cell(output_row, 18, f"=E{source_row}")
+    for column in ("N", "O", "Q", "R"):
+        sheet.column_dimensions[column].hidden = True
 
     xy_chart = ScatterChart()
     xy_chart.title = "Equilibrio no ideal x-y"
@@ -149,19 +175,18 @@ def _add_charts(sheet, first_row: int, last_row: int) -> None:
     txy_chart.x_axis.title = "x_A, y_A [-]"
     txy_chart.y_axis.title = "T [°C]"
     txy_chart.scatterStyle = "smoothMarker"
-    temperatures = Reference(sheet, min_col=5, min_row=first_row, max_row=last_row)
     _add_series(
         txy_chart,
         "Líquido x_A",
-        Reference(sheet, min_col=1, min_row=first_row, max_row=last_row),
-        temperatures,
+        Reference(sheet, min_col=14, min_row=first_row, max_row=last_row),
+        Reference(sheet, min_col=15, min_row=first_row, max_row=last_row),
         "20C9D2",
     )
     _add_series(
         txy_chart,
         "Vapor y_A",
-        Reference(sheet, min_col=8, min_row=first_row, max_row=last_row),
-        temperatures,
+        Reference(sheet, min_col=17, min_row=first_row, max_row=last_row),
+        Reference(sheet, min_col=18, min_row=first_row, max_row=last_row),
         "E53935",
     )
     sheet.add_chart(txy_chart, "L32")
@@ -174,7 +199,7 @@ def export_excel(result: NonidealEquilibriumResult) -> bytes:
     calculation = workbook.create_sheet("Cálculo")
     _write_inputs(inputs, result)
     first_row, last_row = _write_calculation(calculation, result)
-    _add_charts(calculation, first_row, last_row)
+    _add_charts(calculation, first_row, last_row, result)
     workbook.calculation.calcMode = "auto"
     workbook.calculation.fullCalcOnLoad = True
     workbook.calculation.forceFullCalc = True

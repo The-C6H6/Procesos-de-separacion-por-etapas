@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from destilacion_playstore.features.nonideal.infrastructure import pdf_exporter
@@ -56,3 +58,27 @@ def test_pdf_draws_diagonal_liquid_and_vapor_full_domains(
     assert ((0.0, 0.0), (1.0, 1.0)) in drawn
     assert any(series[0][0] == 0.0 and series[-1][0] == 1.0 for series in drawn)
     assert len(drawn) == 4
+
+
+def test_pdf_txy_series_sort_copies_independently(monkeypatch, nonideal_result) -> None:
+    points = list(nonideal_result.points)
+    points[1] = replace(points[1], y_a=0.85)
+    points[2] = replace(points[2], y_a=0.25)
+    result = replace(nonideal_result, points=tuple(points))
+    original_points = result.points
+    drawn = []
+    original = pdf_exporter._draw_series
+
+    def capture(pdf, values, **kwargs):
+        series = tuple(values)
+        drawn.append(series)
+        return original(pdf, series, **kwargs)
+
+    monkeypatch.setattr(pdf_exporter, "_draw_series", capture)
+
+    export_pdf(result, build_pdf_procedure(result))
+
+    liquid_series, vapor_series = drawn[2], drawn[3]
+    assert [x for x, _ in liquid_series] == sorted(point.x_a for point in points)
+    assert [x for x, _ in vapor_series] == sorted(point.y_a for point in points)
+    assert result.points is original_points

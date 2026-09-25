@@ -67,6 +67,7 @@
   previous result.
 - A nonideal calculation returns all eleven compositions or raises a controlled
   root/range error. Presentation and both exporters consume that same result.
-- The nonideal Flet T-x-y projection sorts independent plotting copies: liquid
-  points by `x_A` and vapor points by `y_A`. The structured result order remains
-  unchanged for tables, PDF, Excel, and other consumers.
+- Nonideal T-x-y charts sort independent plotting copies: liquid points by
+  `x_A` and vapor points by `y_A`. Flet and PDF sort in memory; Excel uses
+  hidden, formula-based helper ranges. The structured result and visible table
+  order remain unchanged.

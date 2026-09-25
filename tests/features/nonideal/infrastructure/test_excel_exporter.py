@@ -1,4 +1,5 @@
 from io import BytesIO
+from dataclasses import replace
 
 from openpyxl import load_workbook
 from openpyxl.chart import ScatterChart
@@ -62,3 +63,32 @@ def test_workbook_has_two_native_smoothed_scatter_charts(nonideal_result) -> Non
     )
     assert charts[0].x_axis.title.tx.rich.p[0].r[0].t == "x_A [-]"
     assert charts[1].y_axis.title.tx.rich.p[0].r[0].t == "T [°C]"
+
+
+def test_txy_chart_uses_independently_sorted_helpers_without_reordering_table(
+    nonideal_result,
+) -> None:
+    points = list(nonideal_result.points)
+    points[1] = replace(points[1], y_a=0.85)
+    points[2] = replace(points[2], y_a=0.25)
+    result = replace(nonideal_result, points=tuple(points))
+    workbook = load_workbook(BytesIO(export_excel(result)), data_only=False)
+    sheet = workbook["Cálculo"]
+
+    assert [sheet.cell(row, 1).value for row in range(12, 23)] == [
+        point.x_a for point in result.points
+    ]
+    liquid_indices = sorted(range(len(points)), key=lambda index: points[index].x_a)
+    vapor_indices = sorted(range(len(points)), key=lambda index: points[index].y_a)
+    assert [sheet.cell(row, 14).value for row in range(12, 23)] == [
+        f"=A{12 + index}" for index in liquid_indices
+    ]
+    assert [sheet.cell(row, 15).value for row in range(12, 23)] == [
+        f"=E{12 + index}" for index in liquid_indices
+    ]
+    assert [sheet.cell(row, 17).value for row in range(12, 23)] == [
+        f"=H{12 + index}" for index in vapor_indices
+    ]
+    assert [sheet.cell(row, 18).value for row in range(12, 23)] == [
+        f"=E{12 + index}" for index in vapor_indices
+    ]
