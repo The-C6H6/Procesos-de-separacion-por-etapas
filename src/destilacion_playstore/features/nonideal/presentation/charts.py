@@ -1,3 +1,5 @@
+import math
+
 import flet as ft
 import flet_charts as fch
 
@@ -9,6 +11,7 @@ from .chart_data import NonidealChartData, XYPoint
 COMPOSITION_TICKS = tuple(index / 5 for index in range(6))
 LIQUID_COLOR = "#20C9D2"
 VAPOR_COLOR = "#E53935"
+TEMPERATURE_TICK_INTERVAL_C = 5
 
 
 def _axis_labels(values: tuple[float, ...], decimals: int = 1):
@@ -24,6 +27,21 @@ def _composition_axis(title: str) -> fch.ChartAxis:
         title_size=28,
         label_size=34,
         labels=_axis_labels(COMPOSITION_TICKS),
+    )
+
+
+def _temperature_ticks(y_min: float, y_max: float) -> tuple[float, ...]:
+    first_tick = (
+        math.floor(y_min / TEMPERATURE_TICK_INTERVAL_C) + 1
+    ) * TEMPERATURE_TICK_INTERVAL_C
+    return tuple(
+        float(value)
+        for value in range(
+            first_tick,
+            math.ceil(y_max),
+            TEMPERATURE_TICK_INTERVAL_C,
+        )
+        if value < y_max
     )
 
 
@@ -125,9 +143,7 @@ def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
     padding = max(span * 0.04, 0.5)
     y_min = minimum - padding
     y_max = maximum + padding
-    temperature_ticks = tuple(
-        y_min + (y_max - y_min) * index / 4 for index in range(5)
-    )
+    temperature_ticks = _temperature_ticks(y_min, y_max)
     chart = fch.LineChart(
         data_series=[
             _series(data.liquid_temperature, LIQUID_COLOR, curved=data.curved),
@@ -138,7 +154,7 @@ def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
         min_y=y_min,
         max_y=y_max,
         horizontal_grid_lines=fch.ChartGridLines(
-            interval=max((y_max - y_min) / 4, 0.5),
+            interval=TEMPERATURE_TICK_INTERVAL_C,
             color=ft.Colors.GREY_300,
             width=1,
         ),
@@ -156,7 +172,7 @@ def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
             show_min=False,
             show_max=False,
             show_labels=True,
-            labels=_axis_labels(temperature_ticks),
+            labels=_axis_labels(temperature_ticks, decimals=0),
         ),
         aspect_ratio=1.45,
         margin=12,

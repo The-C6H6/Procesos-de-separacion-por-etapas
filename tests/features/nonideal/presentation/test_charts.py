@@ -46,7 +46,15 @@ def test_txy_chart_has_explicit_temperature_labels_and_requested_axes(
     assert chart.left_axis.show_min is False
     assert chart.left_axis.show_max is False
     assert chart.left_axis.show_labels is True
-    assert len(chart.left_axis.labels) == 5
+    temperature_labels = [label.value for label in chart.left_axis.labels]
+    assert temperature_labels
+    assert all(value % 5 == 0 for value in temperature_labels)
+    assert all(
+        right - left == 5
+        for left, right in zip(temperature_labels, temperature_labels[1:])
+    )
+    assert all(chart.min_y < value < chart.max_y for value in temperature_labels)
+    assert chart.horizontal_grid_lines.interval == 5
     assert chart.min_y < min(temperatures)
     assert chart.max_y > max(temperatures)
     assert chart.data_series[0].color == "#20C9D2"
