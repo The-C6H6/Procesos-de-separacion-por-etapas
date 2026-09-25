@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from destilacion_playstore.features.nonideal.domain.models import (
     NonidealEquilibriumResult,
 )
+from destilacion_playstore.features.nonideal.domain.sampling import (
+    uses_dense_sampling,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +20,7 @@ class NonidealChartData:
     diagonal: tuple[XYPoint, ...]
     liquid_temperature: tuple[XYPoint, ...]
     vapor_temperature: tuple[XYPoint, ...]
+    curved: bool
 
 
 def build_chart_data(result: NonidealEquilibriumResult) -> NonidealChartData:
@@ -31,4 +35,5 @@ def build_chart_data(result: NonidealEquilibriumResult) -> NonidealChartData:
         vapor_temperature=tuple(
             XYPoint(point.y_a, point.temperature_c) for point in vapor_points
         ),
+        curved=not uses_dense_sampling(result.component_a, result.component_b),
     )

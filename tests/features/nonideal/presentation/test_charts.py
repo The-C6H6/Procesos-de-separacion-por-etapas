@@ -48,3 +48,21 @@ def test_txy_chart_has_explicit_temperature_labels_and_requested_axes(
     assert chart.max_y > max(temperatures)
     assert chart.data_series[0].color == "#20C9D2"
     assert chart.data_series[1].color == "#E53935"
+
+
+def test_special_pair_charts_disable_curved_lines(dense_nonideal_result) -> None:
+    data = build_chart_data(dense_nonideal_result)
+    xy_chart = _line_chart(build_xy_chart(data))
+    txy_chart = _line_chart(build_txy_chart(data))
+
+    assert all(series.curved is False for series in xy_chart.data_series)
+    assert all(series.curved is False for series in txy_chart.data_series)
+
+
+def test_regular_pair_charts_keep_curved_equilibrium(nonideal_result) -> None:
+    data = build_chart_data(nonideal_result)
+    xy_chart = _line_chart(build_xy_chart(data))
+    txy_chart = _line_chart(build_txy_chart(data))
+
+    assert xy_chart.data_series[0].curved is True
+    assert all(series.curved is True for series in txy_chart.data_series)

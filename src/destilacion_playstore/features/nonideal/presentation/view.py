@@ -8,6 +8,7 @@ from destilacion_playstore.core.theme import LAB_PAPER, MIDNIGHT_COLUMN, PROCESS
 from destilacion_playstore.features.nonideal.application.calculate_nonideal_equilibrium import (
     CalculateNonidealEquilibrium,
 )
+from destilacion_playstore.features.nonideal.domain.sampling import table_points
 
 from .chart_data import build_chart_data
 from .charts import build_txy_chart, build_xy_chart
@@ -204,7 +205,7 @@ class NonidealView:
                         )
                     ]
                 )
-                for point in result.points
+                for point in table_points(result)
             ],
         )
         self.results.controls = [

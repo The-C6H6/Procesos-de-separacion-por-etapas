@@ -21,6 +21,39 @@ def test_solver_returns_eleven_closed_points(ready_nonideal_inputs) -> None:
     assert tuple(point.x_a for point in result.points) == pytest.approx(
         tuple(index / 10 for index in range(11))
     )
+
+
+@pytest.mark.parametrize(
+    ("component_a", "component_b"),
+    (
+        (("ethanol", "etanol", "ethanol"), ("n_hexane", "n-hexano", "n-hexane")),
+        (("1_propanol", "1-propanol", "1-propanol"), ("water", "agua", "water")),
+    ),
+)
+def test_special_pairs_use_one_hundred_and_one_compositions(
+    ready_nonideal_inputs,
+    component_a,
+    component_b,
+) -> None:
+    inputs = dict(ready_nonideal_inputs)
+    inputs["component_a"] = replace(
+        inputs["component_a"],
+        slug=component_a[0],
+        name_es=component_a[1],
+        name_en=component_a[2],
+    )
+    inputs["component_b"] = replace(
+        inputs["component_b"],
+        slug=component_b[0],
+        name_es=component_b[1],
+        name_en=component_b[2],
+    )
+
+    result = solve_nonideal_equilibrium(**inputs)
+
+    assert tuple(point.x_a for point in result.points) == pytest.approx(
+        tuple(index / 100 for index in range(101))
+    )
     assert all(
         point.y_a + point.y_b == pytest.approx(1.0, abs=1e-8)
         for point in result.points

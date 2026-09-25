@@ -6,6 +6,7 @@ from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.features.nonideal.domain.models import (
     NonidealEquilibriumResult,
 )
+from destilacion_playstore.features.nonideal.domain.sampling import table_points
 
 
 PAGE_MARGIN_MM = 15
@@ -70,7 +71,7 @@ def _write_table_header(pdf: FPDF) -> None:
 
 def _write_results_table(pdf: FPDF, result: NonidealEquilibriumResult) -> None:
     _write_table_header(pdf)
-    for point in result.points:
+    for point in _table_points(result):
         if pdf.will_page_break(7):
             pdf.add_page()
             _write_table_header(pdf)
@@ -90,6 +91,10 @@ def _write_results_table(pdf: FPDF, result: NonidealEquilibriumResult) -> None:
         for width, value in zip(TABLE_WIDTHS_MM, values, strict=True):
             pdf.cell(width, 7, value, border=1, align="R")
         pdf.ln()
+
+
+def _table_points(result: NonidealEquilibriumResult):
+    return table_points(result)
 
 
 def _draw_axes(

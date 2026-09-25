@@ -19,15 +19,13 @@ from destilacion_playstore.domain.thermodynamics.antoine import (
 )
 
 from .models import NonidealEquilibriumPoint, NonidealEquilibriumResult
+from .sampling import composition_grid
 from .validation import (
     physical_fraction,
     validate_closure,
     validate_residual,
 )
 from .van_laar import activity_coefficients
-
-
-COMPOSITIONS = tuple(index / 10 for index in range(11))
 
 
 def _has_bracket(lower_value: float, upper_value: float) -> bool:
@@ -46,13 +44,14 @@ def _temperature_search_bounds(
     van_laar: VanLaarPair,
     boiling_a_c: float,
     boiling_b_c: float,
+    compositions: tuple[float, ...],
 ) -> tuple[float, float]:
     lower_c = max(-antoine_a.c, -antoine_b.c) + 1e-6
     upper_c = max(boiling_a_c, boiling_b_c) + 25.0
 
     for _ in range(32):
         missing_x_a = None
-        for x_a in COMPOSITIONS[1:-1]:
+        for x_a in compositions[1:-1]:
             gamma_a, gamma_b = activity_coefficients(
                 x_a,
                 van_laar.a12,
@@ -186,6 +185,7 @@ def solve_nonideal_equilibrium(
 
     boiling_a_c = boiling_temperature_c(pressure_kpa, antoine_a)
     boiling_b_c = boiling_temperature_c(pressure_kpa, antoine_b)
+    compositions = composition_grid(component_a, component_b)
     common_t_min_c, common_t_max_c = _temperature_search_bounds(
         pressure_kpa=pressure_kpa,
         antoine_a=antoine_a,
@@ -193,6 +193,7 @@ def solve_nonideal_equilibrium(
         van_laar=van_laar,
         boiling_a_c=boiling_a_c,
         boiling_b_c=boiling_b_c,
+        compositions=compositions,
     )
 
     gamma_a_at_zero, gamma_b_at_zero = activity_coefficients(
@@ -226,7 +227,7 @@ def solve_nonideal_equilibrium(
             lower_c=common_t_min_c,
             upper_c=common_t_max_c,
         )
-        for x_a in COMPOSITIONS[1:-1]
+        for x_a in compositions[1:-1]
     )
     points.append(
         _point(

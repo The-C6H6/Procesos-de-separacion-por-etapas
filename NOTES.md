@@ -72,3 +72,6 @@
   `x_A` and vapor points by `y_A`. Flet and PDF sort in memory; Excel uses
   hidden, formula-based helper ranges. The structured result and visible table
   order remain unchanged.
+- Nonideal ethanol--n-hexane and 1-propanol--water use 101 compositions from
+  `x_A=0.00` through `1.00`. Their Flet charts disable curved lines; Flet and
+  PDF tables show only tenths, PDF charts and Excel retain all 101 points.

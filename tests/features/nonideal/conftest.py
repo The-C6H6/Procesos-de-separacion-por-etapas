@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from destilacion_playstore.domain.components.models import (
@@ -33,3 +35,23 @@ def ready_nonideal_inputs() -> dict[str, object]:
 @pytest.fixture
 def nonideal_result(ready_nonideal_inputs):
     return solve_nonideal_equilibrium(**ready_nonideal_inputs)
+
+
+@pytest.fixture
+def dense_nonideal_result(ready_nonideal_inputs):
+    inputs = dict(ready_nonideal_inputs)
+    inputs["component_a"] = replace(
+        inputs["component_a"],
+        slug="ethanol",
+        name_es="etanol",
+        name_en="ethanol",
+    )
+    inputs["component_b"] = replace(
+        inputs["component_b"],
+        slug="n_hexane",
+        name_es="n-hexano",
+        name_en="n-hexane",
+    )
+    inputs["selected_component_1"] = inputs["component_a"]
+    inputs["selected_component_2"] = inputs["component_b"]
+    return solve_nonideal_equilibrium(**inputs)

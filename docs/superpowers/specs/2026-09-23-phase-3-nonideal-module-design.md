@@ -167,7 +167,9 @@ NonidealEquilibriumResult
 - constantes Antoine y sus intervalos de validez;
 - parámetros Van Laar orientados `A12/A21`;
 - intervalo común de temperatura;
-- exactamente once puntos para `x_A = 0.0, 0.1, ..., 1.0`;
+- once puntos para `x_A = 0.0, 0.1, ..., 1.0` en general;
+- 101 puntos para `x_A = 0.00, 0.01, ..., 1.00` exclusivamente en los pares
+  etanol--n-hexano y 1-propanol--agua;
 - advertencias numéricas controladas, cuando correspondan.
 
 Cada punto contiene:
@@ -187,15 +189,8 @@ Se mantiene la convención del proyecto:
 ln(Psat [kPa]) = A - B / (T [°C] + C)
 ```
 
-Para esta fase no se extrapolan constantes Antoine. El intervalo de búsqueda es
-la intersección cerrada:
-
-```text
-[max(Tmin_A, Tmin_B), min(Tmax_A, Tmax_B)]
-```
-
-La excepción de extrapolación aprobada para el módulo ideal no se extiende al
-módulo no ideal.
+Los intervalos declarados de Antoine se conservan como metadatos y no limitan
+el cálculo. El intervalo numérico de búsqueda se construye de forma dinámica.
 
 ### Van Laar
 
@@ -354,7 +349,8 @@ El PDF se genera con `fpdf2` e incluye:
 - entradas y asignación A/B;
 - constantes Antoine y parámetros Van Laar;
 - intervalo válido y resultados principales;
-- tabla completa con encabezados y unidades;
+- tabla con encabezados y unidades; para los dos pares de muestreo denso muestra
+  `x_A = 0.0, 0.1, ..., 1.0`, mientras las gráficas conservan los 101 puntos;
 - ambas gráficas dibujadas como vectores desde el resultado estructurado;
 - procedimiento resumido y legible.
 
@@ -386,6 +382,7 @@ El libro contiene:
 
 - hoja de entradas, constantes e intervalos;
 - tabla con encabezados y unidades;
+- los 101 puntos completos para los dos pares de muestreo denso;
 - referencias absolutas a celdas de entrada;
 - solicitud de recálculo automático al abrir;
 - nota visible indicando que un cambio de presión o constantes exige regenerar
@@ -423,7 +420,8 @@ como error de cálculo.
 
 - límites e interiores de Van Laar;
 - orientación y significado de `A12/A21`;
-- once composiciones, incluidos extremos completos;
+- once composiciones generales y 101 composiciones para los dos pares densos,
+  incluidos extremos completos;
 - raíz de cada punto interior, residual y cierre vapor;
 - presión distinta de la atmosférica;
 - denominadores degenerados y valores no finitos;
@@ -446,6 +444,7 @@ como error de cálculo.
 - invalidación del resultado al cambiar entradas;
 - tabla y series construidas desde el resultado;
 - dominio completo, cuadrícula, tooltips, leyendas y temperaturas visibles;
+- líneas Flet no suavizadas y tabla decimada solo para los dos pares densos;
 - procedimiento con ecuaciones, intervalo, una raíz representativa y extremos;
 - construcción de controles y smoke test web.
 
@@ -454,6 +453,7 @@ como error de cálculo.
 - firma y contenido básico;
 - tabla, unidades y procedimiento;
 - dos gráficas vectoriales con dominio completo y sin cortes;
+- 101 puntos en las gráficas y once filas en la tabla para los pares densos;
 - paginación legible.
 
 ### Excel
@@ -463,6 +463,7 @@ como error de cálculo.
 - nota de regeneración y recálculo automático;
 - dos gráficas nativas de dispersión, suavizadas y con marcadores;
 - encabezados, unidades, leyendas y títulos.
+- los 101 puntos completos en tabla y gráficas para los pares densos.
 
 ### Compartir
 
@@ -477,8 +478,8 @@ La Fase 3 queda cerrada cuando:
 1. la suite completa, incluidos los 81 tests existentes, está verde;
 2. la UI solo permite seleccionar pares Van Laar compatibles;
 3. A y B se asignan automáticamente por temperatura normal de ebullición;
-4. se generan exactamente once puntos físicos o se detiene todo el cálculo con
-   un error controlado;
+4. se generan once puntos en general y 101 para etanol--n-hexano y
+   1-propanol--agua, o se detiene todo el cálculo con un error controlado;
 5. las raíces interiores usan `brentq` dentro de un intervalo numérico dinámico
    y los rangos declarados de Antoine no bloquean el cálculo;
 6. ningún cálculo termodinámico reside en callbacks Flet;

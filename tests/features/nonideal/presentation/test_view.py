@@ -101,6 +101,23 @@ def test_calculation_renders_assignment_charts_table_and_procedure(
     assert len(view.results.controls) >= 6
 
 
+def test_special_pair_table_shows_tenth_interval_points_only(
+    dense_nonideal_result,
+) -> None:
+    view = _view(dense_nonideal_result)
+    view.component_1.value = "acetone"
+    view.component_1_changed()
+    view.component_2.value = "chloroform"
+
+    view.calculate()
+
+    assert len(dense_nonideal_result.points) == 101
+    assert len(view.table.rows) == 11
+    assert [row.cells[0].content.value for row in view.table.rows] == [
+        f"{index / 10:.2f}" for index in range(11)
+    ]
+
+
 def test_invalid_pressure_shows_controlled_message(nonideal_result) -> None:
     view = _view(nonideal_result)
     view.component_1.value = "acetone"

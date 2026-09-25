@@ -82,3 +82,33 @@ def test_pdf_txy_series_sort_copies_independently(monkeypatch, nonideal_result) 
     assert [x for x, _ in liquid_series] == sorted(point.x_a for point in points)
     assert [x for x, _ in vapor_series] == sorted(point.y_a for point in points)
     assert result.points is original_points
+
+
+def test_special_pair_pdf_uses_dense_charts_and_decimated_table(
+    monkeypatch,
+    dense_nonideal_result,
+) -> None:
+    drawn = []
+    table_points = []
+    original_draw = pdf_exporter._draw_series
+    original_table = pdf_exporter._write_results_table
+
+    def capture_draw(pdf, values, **kwargs):
+        series = tuple(values)
+        drawn.append(series)
+        return original_draw(pdf, series, **kwargs)
+
+    def capture_table(pdf, result):
+        table_points.extend(pdf_exporter._table_points(result))
+        return original_table(pdf, result)
+
+    monkeypatch.setattr(pdf_exporter, "_draw_series", capture_draw)
+    monkeypatch.setattr(pdf_exporter, "_write_results_table", capture_table)
+
+    export_pdf(dense_nonideal_result, build_pdf_procedure(dense_nonideal_result))
+
+    assert len(drawn[0]) == 101
+    assert len(drawn[2]) == 101
+    assert [point.x_a for point in table_points] == pytest.approx(
+        [index / 10 for index in range(11)]
+    )

@@ -79,7 +79,7 @@ def _legend(items: tuple[tuple[str, str], ...]) -> ft.Container:
 def build_xy_chart(data: NonidealChartData) -> ft.Screenshot:
     chart = fch.LineChart(
         data_series=[
-            _series(data.equilibrium, LIQUID_COLOR),
+            _series(data.equilibrium, LIQUID_COLOR, curved=data.curved),
             _series(data.diagonal, GRAPHITE, curved=False),
         ],
         min_x=0,
@@ -130,8 +130,8 @@ def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
     )
     chart = fch.LineChart(
         data_series=[
-            _series(data.liquid_temperature, LIQUID_COLOR),
-            _series(data.vapor_temperature, VAPOR_COLOR),
+            _series(data.liquid_temperature, LIQUID_COLOR, curved=data.curved),
+            _series(data.vapor_temperature, VAPOR_COLOR, curved=data.curved),
         ],
         min_x=0,
         max_x=1,

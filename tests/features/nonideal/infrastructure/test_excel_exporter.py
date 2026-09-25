@@ -93,3 +93,19 @@ def test_txy_chart_uses_independently_sorted_helpers_without_reordering_table(
     assert [sheet.cell(row, 18).value for row in range(12, 23)] == [
         f"=E{12 + index}" for index in vapor_indices
     ]
+
+
+def test_special_pair_workbook_uses_all_one_hundred_and_one_points(
+    dense_nonideal_result,
+) -> None:
+    workbook = load_workbook(
+        BytesIO(export_excel(dense_nonideal_result)),
+        data_only=False,
+    )
+    sheet = workbook["Cálculo"]
+
+    assert [sheet.cell(row, 1).value for row in range(12, 113)] == [
+        point.x_a for point in dense_nonideal_result.points
+    ]
+    assert sheet.cell(113, 1).value is None
+    assert len(sheet._charts) == 2
