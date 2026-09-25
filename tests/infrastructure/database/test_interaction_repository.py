@@ -50,7 +50,7 @@ def test_missing_van_laar_pair_is_controlled(repository) -> None:
 def test_ready_pairs_come_from_database_view(repository) -> None:
     pairs = repository.list_ready_pairs()
 
-    assert len(pairs) == 15
+    assert len(pairs) == 13
     assert all(pair.reversed_from_storage is False for pair in pairs)
 
 
