@@ -45,6 +45,7 @@ def test_txy_chart_has_explicit_temperature_labels_and_requested_axes(
     assert chart.left_axis.title.value == "T (°C)"
     assert chart.left_axis.show_min is False
     assert chart.left_axis.show_max is False
+    assert chart.left_axis.show_labels is True
     assert len(chart.left_axis.labels) == 5
     assert chart.min_y < min(temperatures)
     assert chart.max_y > max(temperatures)
