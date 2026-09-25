@@ -3,7 +3,6 @@ import math
 from scipy.optimize import brentq
 
 from destilacion_playstore.core.exceptions import (
-    AntoineRangeError,
     ConvergenceError,
     InvalidComponentSelectionError,
     InvalidPressureError,
@@ -39,17 +38,48 @@ def _has_bracket(lower_value: float, upper_value: float) -> bool:
     )
 
 
-def _validate_temperature_range(
-    temperature_c: float,
-    parameters: AntoineParameters,
+def _temperature_search_bounds(
     *,
-    component_name: str,
-) -> None:
-    if not parameters.t_min_c <= temperature_c <= parameters.t_max_c:
-        raise AntoineRangeError(
-            f"La temperatura de ebullición de {component_name} está fuera "
-            "del intervalo de Antoine"
-        )
+    pressure_kpa: float,
+    antoine_a: AntoineParameters,
+    antoine_b: AntoineParameters,
+    van_laar: VanLaarPair,
+    boiling_a_c: float,
+    boiling_b_c: float,
+) -> tuple[float, float]:
+    lower_c = max(-antoine_a.c, -antoine_b.c) + 1e-6
+    upper_c = max(boiling_a_c, boiling_b_c) + 25.0
+
+    for _ in range(32):
+        missing_x_a = None
+        for x_a in COMPOSITIONS[1:-1]:
+            gamma_a, gamma_b = activity_coefficients(
+                x_a,
+                van_laar.a12,
+                van_laar.a21,
+            )
+
+            def residual(temperature_c: float) -> float:
+                return (
+                    gamma_a
+                    * x_a
+                    * saturation_pressure_kpa(temperature_c, antoine_a)
+                    + gamma_b
+                    * (1.0 - x_a)
+                    * saturation_pressure_kpa(temperature_c, antoine_b)
+                    - pressure_kpa
+                )
+
+            if not _has_bracket(residual(lower_c), residual(upper_c)):
+                missing_x_a = x_a
+                break
+        if missing_x_a is None:
+            return lower_c, upper_c
+        upper_c += max(25.0, upper_c - lower_c)
+
+    raise RootNotBracketedError(
+        f"No existe una raíz física para x_A={missing_x_a:.1f}"
+    )
 
 
 def _point(
@@ -154,24 +184,15 @@ def solve_nonideal_equilibrium(
     if not math.isfinite(pressure_kpa) or pressure_kpa <= 0.0:
         raise InvalidPressureError("La presión debe ser finita y mayor que cero")
 
-    common_t_min_c = max(antoine_a.t_min_c, antoine_b.t_min_c)
-    common_t_max_c = min(antoine_a.t_max_c, antoine_b.t_max_c)
-    if not all(math.isfinite(value) for value in (common_t_min_c, common_t_max_c)):
-        raise AntoineRangeError("El intervalo común de Antoine debe ser finito")
-    if common_t_min_c >= common_t_max_c:
-        raise AntoineRangeError("No existe un intervalo común de Antoine")
-
     boiling_a_c = boiling_temperature_c(pressure_kpa, antoine_a)
     boiling_b_c = boiling_temperature_c(pressure_kpa, antoine_b)
-    _validate_temperature_range(
-        boiling_a_c,
-        antoine_a,
-        component_name=component_a.name_es,
-    )
-    _validate_temperature_range(
-        boiling_b_c,
-        antoine_b,
-        component_name=component_b.name_es,
+    common_t_min_c, common_t_max_c = _temperature_search_bounds(
+        pressure_kpa=pressure_kpa,
+        antoine_a=antoine_a,
+        antoine_b=antoine_b,
+        van_laar=van_laar,
+        boiling_a_c=boiling_a_c,
+        boiling_b_c=boiling_b_c,
     )
 
     gamma_a_at_zero, gamma_b_at_zero = activity_coefficients(

@@ -219,10 +219,13 @@ f(T) = gamma_A x_A Psat_A(T)
      - P_total
 ```
 
-La raíz debe estar acotada dentro del intervalo común de Antoine. Si no existe
-cambio de signo, la raíz no converge o el resultado no es físico, se detiene el
-cálculo completo y se muestra un error controlado. No se omite la composición
-fallida y no se devuelve una curva parcial.
+La raíz se acota mediante un intervalo numérico construido a partir de las
+singularidades de Antoine y las temperaturas de ebullición puras. El límite
+superior se amplía hasta encontrar un cambio de signo. Los intervalos de
+validez declarados en SQLite se conservan como metadatos, pero no limitan ni
+rechazan el cálculo. Si no existe cambio de signo, la raíz no converge o el
+resultado no es físico, se detiene el cálculo completo y se muestra un error
+controlado. No se omite la composición fallida ni se devuelve una curva parcial.
 
 Después de obtener la temperatura:
 
@@ -248,8 +251,8 @@ x_A = 1:
   T = Tboil_A, gamma_A = 1, gamma_B = exp(A21)
 ```
 
-Las temperaturas puras también deben pertenecer al intervalo válido de la
-constante Antoine correspondiente.
+Las temperaturas puras se calculan con las constantes Antoine sin validar sus
+intervalos declarados.
 
 ## Validación y errores
 
@@ -260,14 +263,14 @@ Se validan explícitamente:
 - temperaturas normales de ebullición disponibles para ordenar A/B;
 - constantes Antoine y parámetros Van Laar completos y finitos;
 - presión total positiva y finita;
-- intervalo común de Antoine no vacío;
+- intervalo numérico de búsqueda finito y sin singularidades de Antoine;
 - denominadores Van Laar no degenerados;
 - presiones, coeficientes, composiciones y temperaturas físicas;
 - raíz acotada y convergencia para cada punto interior;
 - cierre de la fase vapor y residual dentro de tolerancia.
 
 Los errores esperados usan excepciones específicas. La UI distingue al menos:
-entrada inválida, par incompatible, propiedad faltante, intervalo vacío, raíz
+entrada inválida, par incompatible, propiedad faltante, raíz
 no acotada, falta de convergencia, resultado matemáticamente inválido y error
 de exportación. Nunca se muestra un traceback al usuario final.
 
@@ -476,8 +479,8 @@ La Fase 3 queda cerrada cuando:
 3. A y B se asignan automáticamente por temperatura normal de ebullición;
 4. se generan exactamente once puntos físicos o se detiene todo el cálculo con
    un error controlado;
-5. las raíces interiores usan `brentq` dentro del intervalo común de Antoine,
-   sin extrapolación;
+5. las raíces interiores usan `brentq` dentro de un intervalo numérico dinámico
+   y los rangos declarados de Antoine no bloquean el cálculo;
 6. ningún cálculo termodinámico reside en callbacks Flet;
 7. tabla, procedimiento, gráficas y exportaciones reutilizan el mismo resultado;
 8. el PDF contiene dos gráficas vectoriales completas y legibles;

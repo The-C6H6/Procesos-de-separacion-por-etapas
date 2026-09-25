@@ -67,7 +67,7 @@ def _write_inputs(sheet, result: NonidealEquilibriumResult) -> None:
         "B10": result.van_laar.a12,
         "A11": "A21",
         "B11": result.van_laar.a21,
-        "A13": "Intervalo común [°C]",
+        "A13": "Intervalo numérico de búsqueda [°C]",
         "B13": result.common_t_min_c,
         "C13": result.common_t_max_c,
         "A16": (

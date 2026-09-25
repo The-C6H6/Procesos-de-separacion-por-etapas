@@ -14,9 +14,9 @@ Componente A (mas volatil): {result.component_a.name_es}
 Componente B (menos volatil): {result.component_b.name_es}
 Presion total: {result.pressure_kpa:.6g} kPa
 
-2. Antoine e intervalo comun
+2. Antoine e intervalo numerico de busqueda
 ln(Psat) = A - B / (T + C)
-Intervalo comun: {result.common_t_min_c:.4f} a {result.common_t_max_c:.4f} grados C
+Intervalo numerico de busqueda: {result.common_t_min_c:.4f} a {result.common_t_max_c:.4f} grados C
 
 3. Van Laar
 A12 = {result.van_laar.a12:.8g}; A21 = {result.van_laar.a21:.8g}
@@ -24,7 +24,7 @@ ln(gamma_A) = A12 * (A21*x_B/(A12*x_A+A21*x_B))^2
 ln(gamma_B) = A21 * (A12*x_A/(A12*x_A+A21*x_B))^2
 
 4. Raiz interior
-Cada temperatura interior se obtiene con brentq dentro del intervalo comun.
+Cada temperatura interior se obtiene con brentq dentro del intervalo numerico de busqueda.
 Ejemplo x_A={example.x_a:.1f}: T={example.temperature_c:.4f} grados C,
 y_A={example.y_a:.6f}, residual={example.residual_kpa:.3e} kPa.
 
@@ -43,11 +43,11 @@ def build_procedure(result: NonidealEquilibriumResult) -> str:
 **Componente B (menos volátil):** {result.component_b.name_es}<br>
 **Presión total:** {result.pressure_kpa:.6g} kPa
 
-### Antoine e intervalo común
+### Antoine e intervalo numérico de búsqueda
 
 $$\ln(P^{{sat}})=A-\frac{{B}}{{T+C}}$$
 
-El intervalo común de Antoine es
+El intervalo numérico de búsqueda es
 ${result.common_t_min_c:.4f}\ ^\circ C \leq T \leq {result.common_t_max_c:.4f}\ ^\circ C$.
 
 ### Van Laar

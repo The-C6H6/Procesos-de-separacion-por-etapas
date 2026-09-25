@@ -15,7 +15,7 @@ def test_markdown_procedure_contains_ordering_equations_and_endpoints(
         "A_{12}",
         "A_{21}",
         "brentq",
-        "intervalo común",
+        "intervalo numérico de búsqueda",
         "x_A=0",
         "x_A=1",
         "Residual",
@@ -33,3 +33,4 @@ def test_pdf_procedure_is_plain_and_readable(nonideal_result) -> None:
     assert "\\frac" not in text
     assert "$" not in text
     assert "brentq" in text
+    assert "intervalo numerico de busqueda" in text.lower()

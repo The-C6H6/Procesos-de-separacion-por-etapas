@@ -53,9 +53,10 @@
 - Phase 3 uses dependent component selectors derived from ready Van Laar pairs.
   The use case assigns A/B by normal boiling point and requests the interaction
   parameters in that order so the repository can orient `A12/A21` in memory.
-- Nonideal interior temperatures use `brentq` strictly inside the intersection
-  of both Antoine validity ranges. A missing physical root stops the complete
-  calculation; no point is omitted and Antoine is not extrapolated.
+- Nonideal interior temperatures use `brentq` inside a dynamically expanded
+  numerical bracket derived from Antoine singularities and pure boiling
+  temperatures. Declared Antoine validity ranges remain metadata and never
+  block the calculation; a missing physical root still stops the full result.
 - The Phase 3 Excel export is hybrid: `brentq` temperatures are stored numeric
   results, direct calculations remain Excel formulas, and both charts are
   native smoothed scatter charts with markers.
@@ -66,7 +67,7 @@
   changing Component 1 clears an incompatible Component 2 and stales any
   previous result.
 - A nonideal calculation returns all eleven compositions or raises a controlled
-  root/range error. Presentation and both exporters consume that same result.
+  root/convergence error. Presentation and both exporters consume that result.
 - Nonideal T-x-y charts sort independent plotting copies: liquid points by
   `x_A` and vapor points by `y_A`. Flet and PDF sort in memory; Excel uses
   hidden, formula-based helper ranges. The structured result and visible table

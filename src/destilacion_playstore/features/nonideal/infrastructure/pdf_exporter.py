@@ -253,7 +253,8 @@ def export_pdf(result: NonidealEquilibriumResult, procedure: str) -> bytes:
                 f"Orden: {result.component_a.name_es} (A) + {result.component_b.name_es} (B)\n"
                 f"Presion: {result.pressure_kpa:.6g} kPa\n"
                 f"A12={result.van_laar.a12:.8g}; A21={result.van_laar.a21:.8g}\n"
-                f"Intervalo comun: {result.common_t_min_c:.3f} a {result.common_t_max_c:.3f} grados C"
+                f"Intervalo numerico de busqueda: {result.common_t_min_c:.3f} a "
+                f"{result.common_t_max_c:.3f} grados C"
             ),
             new_x="LMARGIN",
             new_y="NEXT",

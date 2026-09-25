@@ -46,6 +46,7 @@ def test_workbook_has_headers_units_and_regeneration_note(nonideal_result) -> No
         "Residual [kPa]",
     ]
     assert "regenerar" in inputs["A16"].value.lower()
+    assert inputs["A13"].value == "Intervalo numérico de búsqueda [°C]"
     assert workbook.calculation.calcMode == "auto"
     assert workbook.calculation.fullCalcOnLoad is True
 

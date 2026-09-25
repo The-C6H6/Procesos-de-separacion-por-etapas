@@ -4,7 +4,6 @@ from dataclasses import replace
 import pytest
 
 from destilacion_playstore.core.exceptions import (
-    AntoineRangeError,
     ConvergenceError,
     InvalidComponentSelectionError,
     InvalidPressureError,
@@ -45,23 +44,28 @@ def test_solver_builds_analytical_endpoints(ready_nonideal_inputs) -> None:
     assert last.gamma_b == pytest.approx(math.exp(result.van_laar.a21))
 
 
-def test_solver_uses_common_antoine_interval(ready_nonideal_inputs) -> None:
-    result = solve_nonideal_equilibrium(**ready_nonideal_inputs)
-
-    assert result.common_t_min_c == -23.0
-    assert result.common_t_max_c == 77.0
-    assert all(
-        result.common_t_min_c <= point.temperature_c <= result.common_t_max_c
-        for point in result.points[1:-1]
+def test_solver_ignores_declared_antoine_temperature_ranges(
+    ready_nonideal_inputs,
+) -> None:
+    inputs = dict(ready_nonideal_inputs)
+    inputs["antoine_a"] = replace(
+        inputs["antoine_a"],
+        t_min_c=200.0,
+        t_max_c=210.0,
+    )
+    inputs["antoine_b"] = replace(
+        inputs["antoine_b"],
+        t_min_c=300.0,
+        t_max_c=310.0,
     )
 
+    result = solve_nonideal_equilibrium(**inputs)
 
-def test_solver_rejects_empty_common_interval(ready_nonideal_inputs) -> None:
-    invalid = dict(ready_nonideal_inputs)
-    invalid["antoine_b"] = replace(invalid["antoine_b"], t_min_c=90.0)
-
-    with pytest.raises(AntoineRangeError, match="intervalo común"):
-        solve_nonideal_equilibrium(**invalid)
+    assert len(result.points) == 11
+    assert all(point.temperature_c < 200.0 for point in result.points)
+    assert all(
+        abs(point.residual_kpa) <= 1e-7 for point in result.points[1:-1]
+    )
 
 
 def test_missing_bracket_aborts_without_partial_result(
@@ -94,14 +98,4 @@ def test_solver_rejects_duplicate_components(ready_nonideal_inputs) -> None:
     invalid["component_b"] = invalid["component_a"]
 
     with pytest.raises(InvalidComponentSelectionError):
-        solve_nonideal_equilibrium(**invalid)
-
-
-def test_solver_rejects_pure_boiling_point_outside_antoine_range(
-    ready_nonideal_inputs,
-) -> None:
-    invalid = dict(ready_nonideal_inputs)
-    invalid["antoine_b"] = replace(invalid["antoine_b"], t_max_c=58.0)
-
-    with pytest.raises(AntoineRangeError, match="ebullición"):
         solve_nonideal_equilibrium(**invalid)
