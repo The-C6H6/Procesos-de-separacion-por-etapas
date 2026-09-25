@@ -109,3 +109,4 @@ def test_special_pair_workbook_uses_all_one_hundred_and_one_points(
     ]
     assert sheet.cell(113, 1).value is None
     assert len(sheet._charts) == 2
+    assert sheet._charts[1].visible_cells_only is False

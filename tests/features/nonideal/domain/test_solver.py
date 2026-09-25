@@ -23,30 +23,21 @@ def test_solver_returns_eleven_closed_points(ready_nonideal_inputs) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("component_a", "component_b"),
-    (
-        (("ethanol", "etanol", "ethanol"), ("n_hexane", "n-hexano", "n-hexane")),
-        (("1_propanol", "1-propanol", "1-propanol"), ("water", "agua", "water")),
-    ),
-)
-def test_special_pairs_use_one_hundred_and_one_compositions(
+def test_propanol_water_uses_one_hundred_and_one_compositions(
     ready_nonideal_inputs,
-    component_a,
-    component_b,
 ) -> None:
     inputs = dict(ready_nonideal_inputs)
     inputs["component_a"] = replace(
         inputs["component_a"],
-        slug=component_a[0],
-        name_es=component_a[1],
-        name_en=component_a[2],
+        slug="1_propanol",
+        name_es="1-propanol",
+        name_en="1-propanol",
     )
     inputs["component_b"] = replace(
         inputs["component_b"],
-        slug=component_b[0],
-        name_es=component_b[1],
-        name_en=component_b[2],
+        slug="water",
+        name_es="agua",
+        name_en="water",
     )
 
     result = solve_nonideal_equilibrium(**inputs)
@@ -60,6 +51,28 @@ def test_special_pairs_use_one_hundred_and_one_compositions(
     )
     assert all(
         abs(point.residual_kpa) <= 1e-7 for point in result.points[1:-1]
+    )
+
+
+def test_ethanol_hexane_uses_default_compositions(ready_nonideal_inputs) -> None:
+    inputs = dict(ready_nonideal_inputs)
+    inputs["component_a"] = replace(
+        inputs["component_a"],
+        slug="ethanol",
+        name_es="etanol",
+        name_en="ethanol",
+    )
+    inputs["component_b"] = replace(
+        inputs["component_b"],
+        slug="n_hexane",
+        name_es="n-hexano",
+        name_en="n-hexane",
+    )
+
+    result = solve_nonideal_equilibrium(**inputs)
+
+    assert tuple(point.x_a for point in result.points) == pytest.approx(
+        tuple(index / 10 for index in range(11))
     )
 
 

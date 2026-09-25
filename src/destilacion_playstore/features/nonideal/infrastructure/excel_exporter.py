@@ -175,6 +175,7 @@ def _add_charts(
     txy_chart.x_axis.title = "x_A, y_A [-]"
     txy_chart.y_axis.title = "T [°C]"
     txy_chart.scatterStyle = "smoothMarker"
+    txy_chart.visible_cells_only = False
     _add_series(
         txy_chart,
         "Líquido x_A",

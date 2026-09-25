@@ -10,16 +10,11 @@ DEFAULT_COMPOSITIONS = tuple(index / 10 for index in range(11))
 DENSE_COMPOSITIONS = tuple(index / 100 for index in range(101))
 
 _ALIASES = {
-    "ethanol": "ethanol",
-    "etanol": "ethanol",
-    "n-hexane": "n-hexane",
-    "n-hexano": "n-hexane",
     "1-propanol": "1-propanol",
     "water": "water",
     "agua": "water",
 }
 _DENSE_PAIRS = {
-    frozenset(("ethanol", "n-hexane")),
     frozenset(("1-propanol", "water")),
 }
 

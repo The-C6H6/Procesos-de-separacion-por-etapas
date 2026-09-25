@@ -42,15 +42,15 @@ def dense_nonideal_result(ready_nonideal_inputs):
     inputs = dict(ready_nonideal_inputs)
     inputs["component_a"] = replace(
         inputs["component_a"],
-        slug="ethanol",
-        name_es="etanol",
-        name_en="ethanol",
+        slug="1_propanol",
+        name_es="1-propanol",
+        name_en="1-propanol",
     )
     inputs["component_b"] = replace(
         inputs["component_b"],
-        slug="n_hexane",
-        name_es="n-hexano",
-        name_en="n-hexane",
+        slug="water",
+        name_es="agua",
+        name_en="water",
     )
     inputs["selected_component_1"] = inputs["component_a"]
     inputs["selected_component_2"] = inputs["component_b"]
