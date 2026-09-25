@@ -153,6 +153,8 @@ def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
             title_size=28,
             label_size=34,
             label_spacing=5,
+            show_min=False,
+            show_max=False,
             labels=_axis_labels(temperature_ticks),
         ),
         aspect_ratio=1.45,
