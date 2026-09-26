@@ -38,5 +38,25 @@ class ConvergenceError(CalculationError):
     """Raised when a numerical solver cannot converge safely."""
 
 
+class McCabeValidationError(CalculationError):
+    """Raised when McCabe–Thiele inputs violate physical constraints."""
+
+
+class FlashConvergenceError(ConvergenceError):
+    """Raised when a feed flash cannot reach a physical closed solution."""
+
+
+class AzeotropicBarrierError(CalculationError):
+    """Raised when an azeotrope blocks the requested separation."""
+
+
+class InsufficientRefluxError(CalculationError):
+    """Raised when operating reflux cannot produce finite stages."""
+
+
+class StageLimitError(ConvergenceError):
+    """Raised when stage stepping stalls or reaches its safety limit."""
+
+
 class ExportError(RuntimeError):
     """Raised when a result cannot be exported safely."""
