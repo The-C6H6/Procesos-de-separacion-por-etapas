@@ -1,8 +1,11 @@
 import math
 
+from scipy.optimize import brentq
+
 from destilacion_playstore.core.exceptions import (
     DegenerateEquilibriumError,
     InvalidComponentSelectionError,
+    RootNotBracketedError,
 )
 from destilacion_playstore.domain.components.models import AntoineParameters, Component
 from destilacion_playstore.domain.thermodynamics.antoine import (
@@ -12,6 +15,54 @@ from destilacion_playstore.domain.thermodynamics.antoine import (
 
 from .models import IdealEquilibriumPoint, IdealEquilibriumResult
 from .validation import FLOAT_TOLERANCE, physical_fraction
+
+
+def solve_ideal_point_at_composition(
+    *,
+    x_a: float,
+    pressure_kpa: float,
+    antoine_a: AntoineParameters,
+    antoine_b: AntoineParameters,
+) -> IdealEquilibriumPoint:
+    x_a = physical_fraction(x_a, name="x_A")
+    boiling_a_c = boiling_temperature_c(pressure_kpa, antoine_a)
+    boiling_b_c = boiling_temperature_c(pressure_kpa, antoine_b)
+    if math.isclose(x_a, 0.0, abs_tol=FLOAT_TOLERANCE):
+        temperature_c = boiling_b_c
+    elif math.isclose(x_a, 1.0, abs_tol=FLOAT_TOLERANCE):
+        temperature_c = boiling_a_c
+    else:
+        lower_c = max(-antoine_a.c, -antoine_b.c) + 1e-6
+        upper_c = max(boiling_a_c, boiling_b_c) + 25.0
+
+        def residual(value_c: float) -> float:
+            return (
+                x_a * saturation_pressure_kpa(value_c, antoine_a)
+                + (1.0 - x_a) * saturation_pressure_kpa(value_c, antoine_b)
+                - pressure_kpa
+            )
+
+        for _ in range(32):
+            if residual(lower_c) == 0.0 or residual(lower_c) * residual(upper_c) <= 0:
+                break
+            upper_c += max(25.0, upper_c - lower_c)
+        else:
+            raise RootNotBracketedError(
+                f"No existe una raíz ideal física para x_A={x_a:.6g}"
+            )
+        temperature_c = brentq(residual, lower_c, upper_c)
+
+    psat_a_kpa = saturation_pressure_kpa(temperature_c, antoine_a)
+    psat_b_kpa = saturation_pressure_kpa(temperature_c, antoine_b)
+    y_a = physical_fraction(x_a * psat_a_kpa / pressure_kpa, name="y_A")
+    return IdealEquilibriumPoint(
+        temperature_c=temperature_c,
+        psat_a_kpa=psat_a_kpa,
+        psat_b_kpa=psat_b_kpa,
+        x_a=x_a,
+        y_a=y_a,
+        alpha=psat_a_kpa / psat_b_kpa,
+    )
 
 
 def _temperatures(start: float, end: float, step: float) -> tuple[float, ...]:

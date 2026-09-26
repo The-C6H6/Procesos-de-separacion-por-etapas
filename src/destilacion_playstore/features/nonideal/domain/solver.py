@@ -123,7 +123,7 @@ def _point(
     )
 
 
-def _interior_point(
+def solve_nonideal_point_at_composition(
     *,
     x_a: float,
     pressure_kpa: float,
@@ -133,6 +133,31 @@ def _interior_point(
     lower_c: float,
     upper_c: float,
 ) -> NonidealEquilibriumPoint:
+    x_a = physical_fraction(x_a, name="x_A")
+    if math.isclose(x_a, 0.0, abs_tol=1e-12):
+        temperature_c = boiling_temperature_c(pressure_kpa, antoine_b)
+        gamma_a, gamma_b = activity_coefficients(0.0, van_laar.a12, van_laar.a21)
+        return _point(
+            x_a=0.0,
+            gamma_a=gamma_a,
+            gamma_b=gamma_b,
+            temperature_c=temperature_c,
+            pressure_kpa=pressure_kpa,
+            antoine_a=antoine_a,
+            antoine_b=antoine_b,
+        )
+    if math.isclose(x_a, 1.0, abs_tol=1e-12):
+        temperature_c = boiling_temperature_c(pressure_kpa, antoine_a)
+        gamma_a, gamma_b = activity_coefficients(1.0, van_laar.a12, van_laar.a21)
+        return _point(
+            x_a=1.0,
+            gamma_a=gamma_a,
+            gamma_b=gamma_b,
+            temperature_c=temperature_c,
+            pressure_kpa=pressure_kpa,
+            antoine_a=antoine_a,
+            antoine_b=antoine_b,
+        )
     gamma_a, gamma_b = activity_coefficients(x_a, van_laar.a12, van_laar.a21)
 
     def residual(temperature_c: float) -> float:
@@ -218,7 +243,7 @@ def solve_nonideal_equilibrium(
         )
     ]
     points.extend(
-        _interior_point(
+        solve_nonideal_point_at_composition(
             x_a=x_a,
             pressure_kpa=pressure_kpa,
             antoine_a=antoine_a,
