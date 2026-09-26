@@ -51,3 +51,10 @@ def test_get_component_capabilities_uses_database_view(repository) -> None:
     assert capabilities.ideal_equilibrium_available is True
     assert capabilities.feed_enthalpy_available is True
     assert capabilities.mccabe_full_available is True
+
+
+def test_list_mccabe_components_requires_complete_thermophysical_data(repository) -> None:
+    components = repository.list_mccabe_components()
+
+    assert components
+    assert all(repository.get_capabilities(item.id).mccabe_full_available for item in components)

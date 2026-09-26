@@ -74,3 +74,15 @@ class ComponentRepository:
             feed_enthalpy_available=bool(row["feed_enthalpy_available"]),
             mccabe_full_available=bool(row["mccabe_full_available"]),
         )
+
+    def list_mccabe_components(self) -> tuple[Component, ...]:
+        rows = self._connection.execute(
+            """
+            SELECT c.id, c.slug, c.name_es, c.name_en, c.formula
+            FROM components AS c
+            JOIN v_component_capabilities AS caps ON caps.id = c.id
+            WHERE caps.mccabe_full_available = 1
+            ORDER BY c.name_es
+            """
+        ).fetchall()
+        return tuple(Component(**dict(row)) for row in rows)

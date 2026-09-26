@@ -72,6 +72,16 @@ class InteractionRepository:
             for row in rows
         )
 
+    def list_mccabe_ready_pairs(self) -> tuple[VanLaarPair, ...]:
+        return tuple(
+            pair
+            for pair in self.list_ready_pairs()
+            if self.check_pair_capabilities(
+                pair.component_1_id,
+                pair.component_2_id,
+            ).mccabe_nonideal_full_available
+        )
+
     def check_pair_capabilities(
         self,
         component_1: int | str,

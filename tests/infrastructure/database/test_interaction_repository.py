@@ -68,3 +68,16 @@ def test_pair_capabilities_include_van_laar_when_available(repository) -> None:
 
     assert capabilities.van_laar_available is True
     assert capabilities.nonideal_equilibrium_available is True
+
+
+def test_mccabe_ready_pairs_require_full_properties(repository) -> None:
+    pairs = repository.list_mccabe_ready_pairs()
+
+    assert pairs
+    assert all(
+        repository.check_pair_capabilities(
+            pair.component_1_id,
+            pair.component_2_id,
+        ).mccabe_nonideal_full_available
+        for pair in pairs
+    )
