@@ -52,6 +52,20 @@ def test_dismissed_share_preserves_fallback_bytes(mccabe_result) -> None:
     assert state.pending_export == (outcome.filename, b"xlsx")
 
 
+def test_unavailable_share_preserves_generated_fallback_bytes(mccabe_result) -> None:
+    class UnavailableShare:
+        async def share_files(self, files, **kwargs):
+            raise RuntimeError("sharing unavailable")
+
+    state = ready_state(mccabe_result)
+    controller = ExportController(share=UnavailableShare(), excel_exporter=lambda _: b"xlsx", pdf_exporter=lambda *_: b"pdf")
+
+    outcome = asyncio.run(controller.export_excel_and_share(state))
+
+    assert not outcome.shared
+    assert state.pending_export == (outcome.filename, b"xlsx")
+
+
 def test_stale_result_is_rejected(mccabe_result) -> None:
     state = ready_state(mccabe_result)
     state.is_stale = True
@@ -59,4 +73,3 @@ def test_stale_result_is_rejected(mccabe_result) -> None:
 
     with pytest.raises(ExportError, match="nuevamente"):
         asyncio.run(controller.export_excel_and_share(state))
-

@@ -58,6 +58,19 @@ def test_model_and_first_component_refresh_dependent_dropdown() -> None:
     connection.close()
 
 
+def test_reflux_mode_updates_the_single_value_field() -> None:
+    view, connection = build_view()
+
+    view.reflux_mode.value = "direct"
+    view.reflux_mode_changed()
+    assert view.reflux_value.label == "Reflujo de operación Rop"
+
+    view.reflux_mode.value = "multiple"
+    view.reflux_mode_changed()
+    assert view.reflux_value.label == "Múltiplo de Rmin"
+    connection.close()
+
+
 def test_successful_calculation_builds_four_tabs_and_summary() -> None:
     view, connection = build_view()
     configure_valid(view)
@@ -71,6 +84,8 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
     assert "q" in view.summary.value
     assert "NET" in view.summary.value
     assert "NPT" in view.summary.value
+    assert "Modelo ideal" in view.summary.value
+    assert "Tb" in view.summary.value and "Tr" in view.summary.value
     assert view.equilibrium_table.rows
     assert view.stage_table.rows
     connection.close()

@@ -48,7 +48,7 @@ class McCabeThieleView:
             label="Modo de reflujo",
             value=RefluxMode.MULTIPLE.value,
             options=[ft.DropdownOption(key=item.value, text=item.value.title()) for item in RefluxMode],
-            on_select=lambda _: self.inputs_changed(),
+            on_select=lambda _: self.reflux_mode_changed(),
         )
         self.reflux_value = ft.TextField(label="Múltiplo de Rmin", value="1.5", on_change=lambda _: self.inputs_changed())
         self._refresh_first_options()
@@ -133,6 +133,13 @@ class McCabeThieleView:
             self.component_2.value = None
         self.inputs_changed()
 
+    def reflux_mode_changed(self) -> None:
+        if self.reflux_mode.value == RefluxMode.DIRECT.value:
+            self.reflux_value.label = "Reflujo de operación Rop"
+        else:
+            self.reflux_value.label = "Múltiplo de Rmin"
+        self.inputs_changed()
+
     def _inputs(self) -> McCabeInputs:
         if not self.component_1.value or not self.component_2.value:
             raise ValueError("Selecciona dos componentes compatibles")
@@ -169,6 +176,8 @@ class McCabeThieleView:
         self.state.accept_result(inputs, result)
         self.chart_data = build_chart_data(result)
         self.summary.value = (
+            f"Modelo {result.inputs.equilibrium_kind.value} | {result.component_a.name_es} (A) + {result.component_b.name_es} (B) | P {result.inputs.pressure_kpa:.4f} kPa\n"
+            f"Tb {result.feed_condition.bubble_temperature_c:.3f} °C | Tr {result.feed_condition.dew_temperature_c:.3f} °C | Estado {result.feed_condition.thermal_state.value}\n"
             f"Rmin {result.reflux.r_min:.4f} | Rop {result.reflux.r_operating:.4f} | q {result.feed_condition.q:.4f}\n"
             f"NET {result.net} | NPT {result.npt} | Plato alim. {result.feed_stage}\n"
             f"D {result.distillate_flow_kmol_h:.3f} kmol/h | W {result.bottoms_flow_kmol_h:.3f} kmol/h"
@@ -207,12 +216,16 @@ class McCabeThieleView:
             await self._export_controller.export_pdf_and_share(self.state)
         except ExportError as error:
             self.error_banner.value = str(error)
+        finally:
+            self._refresh_after_export()
 
     async def _export_excel(self, _) -> None:
         try:
             await self._export_controller.export_excel_and_share(self.state)
         except ExportError as error:
             self.error_banner.value = str(error)
+        finally:
+            self._refresh_after_export()
 
     async def _save_pending_export(self, _) -> None:
         await self._export_controller.save_pending_export(self.state, self._file_picker)
@@ -222,3 +235,8 @@ class McCabeThieleView:
         self.export_pdf_button.disabled = disabled
         self.export_excel_button.disabled = disabled
         self.save_export_button.visible = self.state.pending_export is not None
+
+    def _refresh_after_export(self) -> None:
+        self._sync_export_buttons()
+        if self.control.page is not None:
+            self.control.update()

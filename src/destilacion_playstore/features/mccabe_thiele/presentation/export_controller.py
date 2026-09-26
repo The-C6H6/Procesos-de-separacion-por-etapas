@@ -32,7 +32,11 @@ class ExportController:
 
     async def _share_bytes(self, state: McCabeModuleState, filename: str, data: bytes, mime_type: str) -> ExportOutcome:
         shared_file = ft.ShareFile.from_bytes(data, mime_type=mime_type, name=filename)
-        result = await self._share.share_files([shared_file], title="Compartir resultado")
+        try:
+            result = await self._share.share_files([shared_file], title="Compartir resultado")
+        except Exception:
+            state.preserve_export(filename, data)
+            return ExportOutcome(False, filename, "Compartir no está disponible; usa Guardar archivo")
         if result.status == ft.ShareResultStatus.SUCCESS:
             return ExportOutcome(True, filename, "Archivo compartido")
         state.preserve_export(filename, data)
@@ -74,4 +78,3 @@ class ExportController:
             await file_picker.save_file(file_name=filename, src_bytes=data)
         except Exception as error:
             raise ExportError("No se pudo guardar el archivo") from error
-
