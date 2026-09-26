@@ -12,3 +12,4 @@ wheels/
 
 # Local Superpowers working files
 .superpowers/
+.worktrees/
