@@ -1,0 +1,224 @@
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import flet as ft
+
+from destilacion_playstore.core.exceptions import ExportError
+from destilacion_playstore.core.theme import LAB_PAPER, MIDNIGHT_COLUMN, PROCESS_BLUE
+from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import CalculateMcCabeThiele
+from destilacion_playstore.features.mccabe_thiele.domain.models import EquilibriumKind, McCabeInputs, RefluxMode
+
+from .chart_data import build_chart_data
+from .charts import build_expanded_chart_dialog, build_mccabe_chart, build_txy_chart
+from .procedure import build_procedure
+from .state import McCabeModuleState
+
+if TYPE_CHECKING:
+    from .export_controller import ExportController
+
+
+class McCabeThieleView:
+    def __init__(
+        self,
+        use_case: CalculateMcCabeThiele,
+        on_back: Callable[[], None],
+        export_controller: "ExportController | None" = None,
+        file_picker: object | None = None,
+    ) -> None:
+        self._use_case = use_case
+        self._export_controller = export_controller
+        self._file_picker = file_picker or ft.FilePicker()
+        self.state = McCabeModuleState()
+        self.chart_data = None
+        self.model = ft.Dropdown(
+            label="Modelo de equilibrio",
+            value=EquilibriumKind.IDEAL.value,
+            options=[ft.DropdownOption(key=item.value, text=item.value.title()) for item in EquilibriumKind],
+            on_select=lambda _: self.model_changed(),
+        )
+        self.component_1 = ft.Dropdown(label="Componente 1", on_select=lambda _: self.component_1_changed())
+        self.component_2 = ft.Dropdown(label="Componente 2", disabled=True, on_select=lambda _: self.inputs_changed())
+        self.pressure = ft.TextField(label="Presión total", value="101.325", suffix="kPa", on_change=lambda _: self.inputs_changed())
+        self.feed_flow = ft.TextField(label="F", value="100", suffix="kmol/h", on_change=lambda _: self.inputs_changed())
+        self.feed_z = ft.TextField(label="zF", value="0.5", on_change=lambda _: self.inputs_changed())
+        self.feed_temperature = ft.TextField(label="tF", value="90", suffix="°C", on_change=lambda _: self.inputs_changed())
+        self.distillate_x = ft.TextField(label="xD", value="0.9", on_change=lambda _: self.inputs_changed())
+        self.bottoms_x = ft.TextField(label="xW", value="0.1", on_change=lambda _: self.inputs_changed())
+        self.reflux_mode = ft.Dropdown(
+            label="Modo de reflujo",
+            value=RefluxMode.MULTIPLE.value,
+            options=[ft.DropdownOption(key=item.value, text=item.value.title()) for item in RefluxMode],
+            on_select=lambda _: self.inputs_changed(),
+        )
+        self.reflux_value = ft.TextField(label="Múltiplo de Rmin", value="1.5", on_change=lambda _: self.inputs_changed())
+        self._refresh_first_options()
+        self.input_sections = [
+            ft.ExpansionTile(
+                title="1. Sistema y equilibrio",
+                expanded=True,
+                controls=[self.model, self.component_1, self.component_2, self.pressure],
+            ),
+            ft.ExpansionTile(
+                title="2. Alimentación",
+                controls=[self.feed_flow, self.feed_z, self.feed_temperature],
+            ),
+            ft.ExpansionTile(
+                title="3. Productos y reflujo",
+                controls=[self.distillate_x, self.bottoms_x, self.reflux_mode, self.reflux_value],
+            ),
+        ]
+        self.calculate_button = ft.Button(
+            "Calcular McCabe–Thiele",
+            bgcolor=PROCESS_BLUE,
+            color="#FFFFFF",
+            on_click=lambda _: self.calculate(),
+        )
+        self.error_banner = ft.Text(color="#B3261E")
+        self.summary = ft.Text("Completa las entradas y calcula el diseño.")
+        self.equilibrium_table = ft.DataTable(columns=[], rows=[])
+        self.stage_table = ft.DataTable(columns=[], rows=[])
+        self.tab_bar = ft.TabBar(tabs=[ft.Tab(label=value) for value in ("Resumen", "McCabe", "T-x-y", "Tabla")])
+        self.tab_view = ft.TabBarView(controls=[ft.Column(), ft.Column(), ft.Column(), ft.Column()])
+        self.tabs = ft.Tabs(content=ft.Column(controls=[self.tab_bar, self.tab_view]), length=4, visible=False)
+        self.procedure = ft.ExpansionTile(title="Ver procedimiento", controls=[])
+        self.export_pdf_button = ft.Button("Exportar PDF", disabled=True, on_click=self._export_pdf if export_controller else None)
+        self.export_excel_button = ft.Button("Exportar Excel", disabled=True, on_click=self._export_excel if export_controller else None)
+        self.save_export_button = ft.Button("Guardar archivo", visible=False, on_click=self._save_pending_export if export_controller else None)
+        self.control = ft.Container(
+            bgcolor=LAB_PAPER,
+            expand=True,
+            content=ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    ft.Container(
+                        bgcolor=MIDNIGHT_COLUMN,
+                        padding=16,
+                        content=ft.Row(controls=[ft.IconButton(ft.Icons.ARROW_BACK, on_click=lambda _: on_back()), ft.Text("McCabe–Thiele", color="#FFFFFF", size=22, weight=ft.FontWeight.BOLD)]),
+                    ),
+                    *self.input_sections,
+                    self.calculate_button,
+                    self.error_banner,
+                    self.tabs,
+                    self.procedure,
+                    ft.Row(controls=[self.export_pdf_button, self.export_excel_button]),
+                    self.save_export_button,
+                ],
+            ),
+        )
+
+    @property
+    def kind(self) -> EquilibriumKind:
+        return EquilibriumKind(self.model.value or EquilibriumKind.IDEAL.value)
+
+    def _refresh_first_options(self) -> None:
+        self.component_1.options = [
+            ft.DropdownOption(key=item.slug, text=item.name_es.title())
+            for item in self._use_case.list_components(self.kind)
+        ]
+
+    def model_changed(self) -> None:
+        self.component_1.value = None
+        self.component_2.value = None
+        self.component_2.options = []
+        self.component_2.disabled = True
+        self._refresh_first_options()
+        self.inputs_changed()
+
+    def component_1_changed(self) -> None:
+        compatible = self._use_case.list_compatible_components(self.kind, self.component_1.value) if self.component_1.value else ()
+        allowed = {item.slug for item in compatible}
+        self.component_2.options = [ft.DropdownOption(key=item.slug, text=item.name_es.title()) for item in compatible]
+        self.component_2.disabled = not compatible
+        if self.component_2.value not in allowed:
+            self.component_2.value = None
+        self.inputs_changed()
+
+    def _inputs(self) -> McCabeInputs:
+        if not self.component_1.value or not self.component_2.value:
+            raise ValueError("Selecciona dos componentes compatibles")
+        return McCabeInputs(
+            self.component_1.value,
+            self.component_2.value,
+            self.kind,
+            float(self.pressure.value or "nan"),
+            float(self.feed_flow.value or "nan"),
+            float(self.feed_z.value or "nan"),
+            float(self.feed_temperature.value or "nan"),
+            float(self.distillate_x.value or "nan"),
+            float(self.bottoms_x.value or "nan"),
+            RefluxMode(self.reflux_mode.value or RefluxMode.MULTIPLE.value),
+            float(self.reflux_value.value or "nan"),
+        )
+
+    def inputs_changed(self) -> None:
+        try:
+            self.state.update_inputs(self._inputs())
+        except (ValueError, TypeError):
+            self.state.is_stale = self.state.result is not None
+        self._sync_export_buttons()
+
+    def calculate(self) -> None:
+        self.error_banner.value = ""
+        try:
+            inputs = self._inputs()
+            result = self._use_case.execute(inputs)
+        except (ValueError, LookupError) as error:
+            self.error_banner.value = str(error)
+            self._sync_export_buttons()
+            return
+        self.state.accept_result(inputs, result)
+        self.chart_data = build_chart_data(result)
+        self.summary.value = (
+            f"Rmin {result.reflux.r_min:.4f} | Rop {result.reflux.r_operating:.4f} | q {result.feed_condition.q:.4f}\n"
+            f"NET {result.net} | NPT {result.npt} | Plato alim. {result.feed_stage}\n"
+            f"D {result.distillate_flow_kmol_h:.3f} kmol/h | W {result.bottoms_flow_kmol_h:.3f} kmol/h"
+        )
+        self.equilibrium_table = ft.DataTable(
+            columns=[ft.DataColumn(ft.Text(value)) for value in ("x_A", "y_A", "T [°C]")],
+            rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(f"{point.x_a:.5f}")), ft.DataCell(ft.Text(f"{point.y_a:.5f}")), ft.DataCell(ft.Text(f"{point.temperature_c:.3f}"))]) for point in result.equilibrium_points],
+        )
+        self.stage_table = ft.DataTable(
+            columns=[ft.DataColumn(ft.Text(value)) for value in ("Etapa", "Sección", "x inicio", "y inicio", "x equilibrio", "y operación", "Línea", "Residual")],
+            rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(step.section)), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
+        )
+        self.tab_view.controls = [
+            ft.Column(controls=[self.summary]),
+            ft.Column(controls=[ft.Row(controls=[ft.Text("Diagrama McCabe–Thiele"), ft.IconButton(ft.Icons.FULLSCREEN, on_click=lambda _: self._open_expanded())]), build_mccabe_chart(self.chart_data)]),
+            ft.Column(controls=[build_txy_chart(self.chart_data)]),
+            ft.Column(controls=[ft.Text("Equilibrio", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.equilibrium_table], scroll=ft.ScrollMode.AUTO), ft.Text("Etapas", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.stage_table], scroll=ft.ScrollMode.AUTO)]),
+        ]
+        self.tabs.visible = True
+        self.procedure.controls = [ft.Markdown(build_procedure(result))]
+        self._sync_export_buttons()
+
+    def build_expanded_dialog(self) -> ft.AlertDialog:
+        if self.chart_data is None:
+            raise ValueError("Calcula un resultado antes de ampliar la gráfica")
+        return build_expanded_chart_dialog(self.chart_data)
+
+    def _open_expanded(self) -> None:
+        dialog = self.build_expanded_dialog()
+        dialog.open = True
+        if self.control.page is not None:
+            self.control.page.show_dialog(dialog)
+
+    async def _export_pdf(self, _) -> None:
+        try:
+            await self._export_controller.export_pdf_and_share(self.state)
+        except ExportError as error:
+            self.error_banner.value = str(error)
+
+    async def _export_excel(self, _) -> None:
+        try:
+            await self._export_controller.export_excel_and_share(self.state)
+        except ExportError as error:
+            self.error_banner.value = str(error)
+
+    async def _save_pending_export(self, _) -> None:
+        await self._export_controller.save_pending_export(self.state, self._file_picker)
+
+    def _sync_export_buttons(self) -> None:
+        disabled = not self.state.can_export
+        self.export_pdf_button.disabled = disabled
+        self.export_excel_button.disabled = disabled
+        self.save_export_button.visible = self.state.pending_export is not None

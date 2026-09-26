@@ -1,0 +1,114 @@
+import flet as ft
+
+from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import CalculateMcCabeThiele
+from destilacion_playstore.features.mccabe_thiele.presentation.view import McCabeThieleView
+from destilacion_playstore.infrastructure.database.component_repository import ComponentRepository
+from destilacion_playstore.infrastructure.database.connection import get_connection
+from destilacion_playstore.infrastructure.database.interaction_repository import InteractionRepository
+from destilacion_playstore.infrastructure.database.property_repository import PropertyRepository
+
+
+def build_view():
+    connection = get_connection()
+    components = ComponentRepository(connection)
+    view = McCabeThieleView(
+        CalculateMcCabeThiele(
+            components,
+            PropertyRepository(connection, components),
+            InteractionRepository(connection, components),
+        ),
+        on_back=lambda: None,
+    )
+    return view, connection
+
+
+def configure_valid(view) -> None:
+    view.component_1.value = "benzene"
+    view.component_1_changed()
+    view.component_2.value = "toluene"
+    view.pressure.value = "101.325"
+    view.feed_flow.value = "100"
+    view.feed_z.value = "0.5"
+    view.feed_temperature.value = "92.0329807189"
+    view.distillate_x.value = "0.9"
+    view.bottoms_x.value = "0.1"
+    view.reflux_value.value = "1.5"
+
+
+def test_view_has_three_input_sections_and_one_calculate_button() -> None:
+    view, connection = build_view()
+
+    assert len(view.input_sections) == 3
+    assert all(isinstance(section, ft.ExpansionTile) for section in view.input_sections)
+    assert view.calculate_button.content == "Calcular McCabe–Thiele"
+    assert all(view.calculate_button not in section.controls for section in view.input_sections)
+    connection.close()
+
+
+def test_model_and_first_component_refresh_dependent_dropdown() -> None:
+    view, connection = build_view()
+    view.component_1.value = "benzene"
+    view.component_1_changed()
+    assert any(option.key == "toluene" for option in view.component_2.options)
+
+    view.component_2.value = "toluene"
+    view.model.value = "nonideal"
+    view.model_changed()
+    assert view.component_2.value is None
+    connection.close()
+
+
+def test_successful_calculation_builds_four_tabs_and_summary() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    view.calculate()
+
+    assert view.state.result is not None
+    assert [tab.label for tab in view.tab_bar.tabs] == ["Resumen", "McCabe", "T-x-y", "Tabla"]
+    assert "Rmin" in view.summary.value
+    assert "Rop" in view.summary.value
+    assert "q" in view.summary.value
+    assert "NET" in view.summary.value
+    assert "NPT" in view.summary.value
+    assert view.equilibrium_table.rows
+    assert view.stage_table.rows
+    connection.close()
+
+
+def test_invalid_numeric_text_is_controlled_and_disables_exports() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+    view.pressure.value = "101,325"
+
+    view.calculate()
+
+    assert view.error_banner.value
+    assert not view.state.can_export
+    assert view.export_pdf_button.disabled
+    assert view.export_excel_button.disabled
+    connection.close()
+
+
+def test_changing_input_marks_result_stale() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+    view.calculate()
+    view.pressure.value = "90"
+    view.inputs_changed()
+
+    assert view.state.is_stale
+    assert view.export_pdf_button.disabled
+    connection.close()
+
+
+def test_expanded_dialog_uses_current_chart_data() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+    view.calculate()
+
+    dialog = view.build_expanded_dialog()
+
+    assert isinstance(dialog, ft.AlertDialog)
+    assert dialog.content.data is view.chart_data
+    connection.close()
