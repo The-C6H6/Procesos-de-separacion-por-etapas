@@ -1,0 +1,49 @@
+import flet as ft
+import flet_charts as fch
+
+from destilacion_playstore.features.mccabe_thiele.presentation.chart_data import build_chart_data
+from destilacion_playstore.features.mccabe_thiele.presentation.charts import (
+    build_expanded_chart_dialog,
+    build_mccabe_chart,
+    build_txy_chart,
+)
+
+
+def _chart(control: ft.Screenshot) -> fch.LineChart:
+    assert isinstance(control.content, ft.Column)
+    assert isinstance(control.content.controls[0], fch.LineChart)
+    return control.content.controls[0]
+
+
+def test_mccabe_chart_contains_all_named_series_and_tooltips(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+    screenshot = build_mccabe_chart(data)
+    chart = _chart(screenshot)
+
+    names = [series.data for series in chart.data_series]
+    for expected in ("Equilibrio", "Diagonal", "q-line", "Rmin", "LOZE", "LOZA"):
+        assert expected in names
+    assert any(str(name).startswith("Etapa 1") for name in names)
+    assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
+    assert all(point.tooltip is not None for series in chart.data_series for point in series.points)
+
+
+def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:
+    chart = _chart(build_txy_chart(build_chart_data(mccabe_result)))
+
+    assert chart.bottom_axis.title.value == "x_A, y_A [-]"
+    assert chart.left_axis.title.value == "T (°C)"
+    assert chart.left_axis.show_labels is True
+    assert len(chart.data_series) == 2
+
+
+def test_expanded_dialog_reuses_same_projection_with_larger_chart(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+    compact = build_mccabe_chart(data)
+    dialog = build_expanded_chart_dialog(data)
+
+    assert isinstance(dialog, ft.AlertDialog)
+    assert dialog.content.data is data
+    assert compact.data is data
+    assert _chart(dialog.content).aspect_ratio < _chart(compact).aspect_ratio
+
