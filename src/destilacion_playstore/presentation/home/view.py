@@ -14,7 +14,7 @@ from destilacion_playstore.core.theme import (
 METHODS = (
     ("ideal", "Equilibrio ideal", "Ley de Raoult · sistema binario", True),
     ("nonideal", "Equilibrio no ideal", "Coeficientes de actividad", True),
-    ("mccabe", "McCabe–Thiele", "Destilación binaria gráfica", False),
+    ("mccabe", "McCabe–Thiele", "Destilación binaria gráfica", True),
     ("fug", "Fenske–Underwood–Gilliland", "Diseño corto de columna", False),
     ("hunter_nash", "Hunter–Nash", "Extracción líquido–líquido", False),
     ("bubble_dew", "Temperaturas de burbuja y rocío", "Estados límite", False),
@@ -46,6 +46,7 @@ def _method_card(slug: str, title: str, subtitle: str, enabled: bool, on_open):
 def build_home_view(
     on_open_ideal: Callable[[], None],
     on_open_nonideal: Callable[[], None],
+    on_open_mccabe: Callable[[], None],
 ) -> ft.Container:
     header = ft.Container(
         bgcolor=MIDNIGHT_COLUMN,
@@ -64,7 +65,11 @@ def build_home_view(
             ]
         ),
     )
-    callbacks = {"ideal": on_open_ideal, "nonideal": on_open_nonideal}
+    callbacks = {
+        "ideal": on_open_ideal,
+        "nonideal": on_open_nonideal,
+        "mccabe": on_open_mccabe,
+    }
     cards = [
         _method_card(*method, callbacks.get(method[0], lambda: None))
         for method in METHODS

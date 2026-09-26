@@ -37,6 +37,10 @@ def test_app_mounts_home_and_navigates_with_one_connection() -> None:
     assert shell.current_screen == "nonideal"
     assert shell.connection is connection
     assert len(page.controls) == 1
+    shell.show_mccabe()
+    assert shell.current_screen == "mccabe"
+    assert shell.connection is connection
+    assert len(page.controls) == 1
     shell.show_home()
     assert shell.current_screen == "home"
 

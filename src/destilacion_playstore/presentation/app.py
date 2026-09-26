@@ -27,6 +27,19 @@ from destilacion_playstore.features.nonideal.presentation.export_controller impo
     ExportController as NonidealExportController,
 )
 from destilacion_playstore.features.nonideal.presentation.view import NonidealView
+from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import (
+    CalculateMcCabeThiele,
+)
+from destilacion_playstore.features.mccabe_thiele.infrastructure.excel_exporter import (
+    export_excel as export_mccabe_excel,
+)
+from destilacion_playstore.features.mccabe_thiele.infrastructure.pdf_exporter import (
+    export_pdf as export_mccabe_pdf,
+)
+from destilacion_playstore.features.mccabe_thiele.presentation.export_controller import (
+    ExportController as McCabeExportController,
+)
+from destilacion_playstore.features.mccabe_thiele.presentation.view import McCabeThieleView
 from destilacion_playstore.infrastructure.database.component_repository import (
     ComponentRepository,
 )
@@ -63,6 +76,16 @@ class ApplicationShell:
             excel_exporter=export_nonideal_excel,
             pdf_exporter=export_nonideal_pdf,
         )
+        self._mccabe_use_case = CalculateMcCabeThiele(
+            components,
+            properties,
+            interactions,
+        )
+        self._mccabe_export_controller = McCabeExportController(
+            share=ft.Share(),
+            excel_exporter=export_mccabe_excel,
+            pdf_exporter=export_mccabe_pdf,
+        )
         self.current_screen = ""
 
     def _mount(self, control: ft.Control, screen: str) -> None:
@@ -73,7 +96,7 @@ class ApplicationShell:
 
     def show_home(self) -> None:
         self._mount(
-            build_home_view(self.show_ideal, self.show_nonideal),
+            build_home_view(self.show_ideal, self.show_nonideal, self.show_mccabe),
             "home",
         )
 
@@ -92,6 +115,14 @@ class ApplicationShell:
             export_controller=self._nonideal_export_controller,
         )
         self._mount(view.control, "nonideal")
+
+    def show_mccabe(self) -> None:
+        view = McCabeThieleView(
+            self._mccabe_use_case,
+            on_back=self.show_home,
+            export_controller=self._mccabe_export_controller,
+        )
+        self._mount(view.control, "mccabe")
 
     def close(self, _=None) -> None:
         self.connection.close()

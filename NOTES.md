@@ -92,3 +92,14 @@
 - Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
   are numeric; direct algebra uses formulas; McCabe and T-x-y are native
   scatter charts. PDF renders both charts as vectors.
+- Phase 4 supports direct reflux and multiples of `Rmin`. Its shared
+  equilibrium-adapter boundary keeps the selected ideal/nonideal model
+  consistent through feed condition, minimum reflux, plots, and stepping.
+- Every McCabe stage stores its horizontal/vertical construction inputs,
+  operating section, residual, feed-stage marker, final-stage marker, and
+  reboiler convention so UI, tables, PDF, and Excel remain auditable.
+- McCabe results remain below the three collapsible input sections in tabs
+  `Resumen | McCabe | T-x-y | Tabla`; the McCabe plot has a larger dialog that
+  reuses current chart data without recalculation.
+- Phase 4 regression verification uses `uv run pytest -q`, Python compileall,
+  `uv lock --check`, and a web smoke run on the Flet development entry point.
