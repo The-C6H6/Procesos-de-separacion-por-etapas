@@ -77,3 +77,18 @@
   show only tenths, while PDF charts and Excel retain all 101 points. Excel's
   T-x-y chart includes hidden helper ranges by setting `visible_cells_only`
   to false.
+- Phase 4 covers a complete McCabe--Thiele module with selectable ideal or
+  nonideal equilibrium, a shared geometric solver, auditable stage records,
+  mobile UI, vector PDF, hybrid native Excel, and native sharing. Its approved
+  design is documented in
+  `docs/superpowers/specs/2026-09-26-phase-4-mccabe-thiele-design.md`.
+- McCabe--Thiele uses thin adapters over the existing equilibrium modules. The
+  selected backend must remain consistent for equilibrium curves, bubble/dew
+  temperatures, feed flash, minimum reflux, and stage stepping.
+- The approved McCabe mobile layout uses three input-only expansion sections,
+  one global calculation button, tabs `Resumen | McCabe | T-x-y | Tabla`, and
+  an enlarged McCabe chart. The Table tab contains both equilibrium data and
+  a complete auditable record for every stage.
+- Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
+  are numeric; direct algebra uses formulas; McCabe and T-x-y are native
+  scatter charts. PDF renders both charts as vectors.
