@@ -151,9 +151,40 @@ class _EquilibriumBase:
                 COORDINATE_TOL,
                 10.0 * math.sqrt(math.ulp(1.0)),
             )
+            near_lower_endpoint = result.x <= endpoint_optimizer_tolerance
+            near_upper_endpoint = result.x >= 1.0 - endpoint_optimizer_tolerance
+            exact_pure_endpoint = (
+                near_lower_endpoint and residual(0.0) == 0.0
+            ) or (
+                near_upper_endpoint and residual(1.0) == 0.0
+            )
+            if 10.0 * COORDINATE_TOL < result.x < 1.0 - 10.0 * COORDINATE_TOL:
+                derivative_step = min(
+                    1e-5,
+                    result.x / 2.0,
+                    (1.0 - result.x) / 2.0,
+                )
+                local_derivative = (
+                    residual(result.x + derivative_step)
+                    - residual(result.x - derivative_step)
+                ) / (2.0 * derivative_step)
+            elif near_lower_endpoint:
+                derivative_step = 1e-5
+                local_derivative = (
+                    -3.0 * residual(result.x)
+                    + 4.0 * residual(result.x + derivative_step)
+                    - residual(result.x + 2.0 * derivative_step)
+                ) / (2.0 * derivative_step)
+            else:
+                derivative_step = 1e-5
+                local_derivative = (
+                    3.0 * residual(result.x)
+                    - 4.0 * residual(result.x - derivative_step)
+                    + residual(result.x - 2.0 * derivative_step)
+                ) / (2.0 * derivative_step)
             is_trivial_pure_endpoint = (
-                result.x <= endpoint_optimizer_tolerance
-                or result.x >= 1.0 - endpoint_optimizer_tolerance
+                exact_pure_endpoint
+                and abs(local_derivative) > math.sqrt(DIAGONAL_TOL)
             )
             if (
                 not is_trivial_pure_endpoint

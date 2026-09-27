@@ -161,3 +161,12 @@ def test_tangential_azeotrope_between_grid_nodes_blocks() -> None:
             return x_a + (x_a - 0.102) ** 2
 
     assert _EquilibriumBase.crosses_diagonal(Synthetic(), 0.1, 0.9)
+
+
+def test_tangential_azeotrope_near_pure_endpoint_is_not_ignored() -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + (x_a - 1e-7) ** 2
+
+    assert _EquilibriumBase.crosses_diagonal(Synthetic(), 0.0, 0.9)
