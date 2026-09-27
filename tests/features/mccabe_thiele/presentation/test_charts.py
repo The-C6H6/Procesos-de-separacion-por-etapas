@@ -74,6 +74,13 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
         "Destilado\nXd = "
     )
 
+    names = [series.data for series in chart.data_series]
+    for stage_number in range(1, mccabe_result.net + 1):
+        assert names.index(f"Etapa {stage_number} vertical") < names.index(
+            f"Etapa {stage_number} horizontal"
+        )
+    assert names.index("Etapa 1 horizontal") < names.index("Punto Fondos")
+
 
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:
     chart = _chart(build_txy_chart(build_chart_data(mccabe_result)))

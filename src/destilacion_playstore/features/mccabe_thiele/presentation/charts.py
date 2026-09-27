@@ -146,7 +146,16 @@ def build_mccabe_chart(
         _series("LOZE", data.rectifying, "#087CA4", show_tooltips=False),
         _series("LOZA", data.stripping, "#D36C52", show_tooltips=False),
     ]
-    series.extend(_stage_segment_series(segment) for segment in data.stage_segments)
+    series.extend(
+        _stage_segment_series(segment)
+        for segment in data.stage_segments
+        if segment.orientation == "vertical"
+    )
+    series.extend(
+        _stage_segment_series(segment)
+        for segment in data.stage_segments
+        if segment.orientation == "horizontal"
+    )
     series.extend(
         _characteristic_point_series(point) for point in data.characteristic_points
     )
