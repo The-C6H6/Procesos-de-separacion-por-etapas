@@ -82,6 +82,11 @@ def test_ideal_execution_orients_components_at_operating_pressure(use_case) -> N
     assert reversed_result.component_a.slug == "benzene"
     assert result.net > 0
     assert result.feed_condition.q == pytest.approx(1.0, abs=1e-4)
+    assert result.minimum_reflux.controlling_constraint is not None
+    assert all(
+        candidate.status.value != "discovered"
+        for candidate in result.minimum_reflux.candidates
+    )
 
 
 def test_nonideal_execution_uses_oriented_van_laar_pair(use_case) -> None:
@@ -95,6 +100,11 @@ def test_nonideal_execution_uses_oriented_van_laar_pair(use_case) -> None:
     assert result.component_a.slug == "ethanol"
     assert result.van_laar.component_1_id == result.component_a.id
     assert result.net > 0
+    assert result.minimum_reflux.controlling_constraint is not None
+    assert all(
+        candidate.status.value != "discovered"
+        for candidate in result.minimum_reflux.candidates
+    )
 
 
 def test_two_propanol_water_uses_physical_effective_minimum_reflux(
@@ -152,6 +162,48 @@ def test_two_propanol_water_uses_physical_effective_minimum_reflux(
             result.internal_flows_at_operating_reflux.vapor_stripping_kmol_h,
         )
     )
+    assert result.minimum_reflux.r_min_effective == pytest.approx(
+        5.1220557325,
+        abs=1e-8,
+    )
+    assert result.minimum_reflux.controlling_constraint.value == (
+        "rectifying_tangency"
+    )
+    assert result.operating_reflux.r_operating == pytest.approx(
+        7.6830835987,
+        abs=1e-8,
+    )
+    flows = result.internal_flows_at_operating_reflux
+    assert (
+        flows.liquid_rectifying_kmol_h,
+        flows.vapor_rectifying_kmol_h,
+        flows.liquid_stripping_kmol_h,
+        flows.vapor_stripping_kmol_h,
+    ) == pytest.approx(
+        (460.9850159226, 520.9850159226, 460.5504452582, 420.5504452582),
+        abs=1e-8,
+    )
+    assert all(abs(stage.residual) <= 1e-8 for stage in result.stages)
+    assert all(
+        stage.equilibrium_y == pytest.approx(stage.start_y, abs=1e-8)
+        for stage in result.stages
+    )
+    for stage in result.stages[:-1]:
+        line = (
+            result.operating_lines.rectifying
+            if stage.operating_line == "LOZE"
+            else result.operating_lines.stripping
+        )
+        assert stage.operating_y == pytest.approx(
+            line.y(stage.equilibrium_x),
+            abs=1e-8,
+        )
+    assert result.stages[-1].equilibrium_x <= inputs.bottoms_x_a + 1e-6
+    assert sum(stage.is_reboiler for stage in result.stages) == 1
+    assert sum(stage.is_feed_stage for stage in result.stages) == 1
+    assert result.net == 3
+    assert result.npt == 2
+    assert result.feed_stage == 2
 
 
 def test_direct_request_with_incomplete_properties_is_controlled(use_case) -> None:
