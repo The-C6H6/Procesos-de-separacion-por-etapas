@@ -65,3 +65,25 @@ def test_stage_tooltip_points_use_equilibrium_coordinates_once_per_stage(
             (step.equilibrium_x, step.equilibrium_y)
         )
 
+
+def test_characteristic_points_use_bottoms_feed_and_distillate_compositions(
+    mccabe_result,
+) -> None:
+    data = build_chart_data(mccabe_result)
+
+    assert tuple(point.label for point in data.characteristic_points) == (
+        "Fondos",
+        "Alimentación",
+        "Destilado",
+    )
+    assert tuple(
+        (point.point.x, point.point.y) for point in data.characteristic_points
+    ) == (
+        (mccabe_result.inputs.bottoms_x_a, mccabe_result.inputs.bottoms_x_a),
+        (mccabe_result.inputs.feed_z_a, mccabe_result.inputs.feed_z_a),
+        (
+            mccabe_result.inputs.distillate_x_a,
+            mccabe_result.inputs.distillate_x_a,
+        ),
+    )
+

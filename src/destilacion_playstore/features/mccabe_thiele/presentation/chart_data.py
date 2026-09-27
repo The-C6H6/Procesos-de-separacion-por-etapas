@@ -24,6 +24,14 @@ class StagePoint:
 
 
 @dataclass(frozen=True, slots=True)
+class CharacteristicPoint:
+    label: str
+    x_name: str
+    y_name: str
+    point: XYPoint
+
+
+@dataclass(frozen=True, slots=True)
 class McCabeChartData:
     equilibrium: tuple[XYPoint, ...]
     diagonal: tuple[XYPoint, ...]
@@ -33,6 +41,7 @@ class McCabeChartData:
     stripping: tuple[XYPoint, ...]
     stage_segments: tuple[StageSegment, ...]
     stage_points: tuple[StagePoint, ...]
+    characteristic_points: tuple[CharacteristicPoint, ...]
     liquid_temperature: tuple[XYPoint, ...]
     vapor_temperature: tuple[XYPoint, ...]
 
@@ -96,6 +105,26 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
                 XYPoint(step.equilibrium_x, step.equilibrium_y),
             )
             for step in result.stages
+        ),
+        characteristic_points=(
+            CharacteristicPoint(
+                "Fondos",
+                "Xw",
+                "Yw",
+                XYPoint(result.inputs.bottoms_x_a, result.inputs.bottoms_x_a),
+            ),
+            CharacteristicPoint(
+                "Alimentación",
+                "Xf",
+                "Yf",
+                XYPoint(result.inputs.feed_z_a, result.inputs.feed_z_a),
+            ),
+            CharacteristicPoint(
+                "Destilado",
+                "Xd",
+                "Yd",
+                XYPoint(result.inputs.distillate_x_a, result.inputs.distillate_x_a),
+            ),
         ),
         liquid_temperature=tuple(XYPoint(point.x_a, point.temperature_c) for point in liquid),
         vapor_temperature=tuple(XYPoint(point.y_a, point.temperature_c) for point in vapor),

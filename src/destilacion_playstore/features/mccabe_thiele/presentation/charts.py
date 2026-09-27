@@ -5,7 +5,12 @@ import flet_charts as fch
 
 from destilacion_playstore.core.theme import GRAPHITE
 
-from .chart_data import McCabeChartData, StagePoint, XYPoint
+from .chart_data import (
+    CharacteristicPoint,
+    McCabeChartData,
+    StageSegment,
+    XYPoint,
+)
 
 
 def _labels(values: tuple[float, ...], decimals: int = 1):
@@ -45,6 +50,7 @@ def _series(
                     if show_tooltips
                     else None
                 ),
+                show_tooltip=show_tooltips,
             )
             for point in points
         ],
@@ -55,27 +61,56 @@ def _series(
     )
 
 
-def _stage_points_series(points: tuple[StagePoint, ...]) -> fch.LineChartData:
+def _stage_segment_series(segment: StageSegment) -> fch.LineChartData:
     color = "#061827"
     return fch.LineChartData(
-        data="Puntos de etapa",
+        data=f"Etapa {segment.stage_number} {segment.orientation}",
         points=[
             fch.LineChartDataPoint(
-                stage.point.x,
-                stage.point.y,
-                tooltip=fch.LineChartDataPointTooltip(
-                    text=(
-                        f"Etapa {stage.stage_number}\n"
-                        f"x = {stage.point.x:.5f}\n"
-                        f"y = {stage.point.y:.5f}"
+                point.x,
+                point.y,
+                tooltip=(
+                    fch.LineChartDataPointTooltip(
+                        text=(
+                            f"Etapa {segment.stage_number}\n"
+                            f"x = {point.x:.5f}\n"
+                            f"y = {point.y:.5f}"
+                        )
                     )
+                    if segment.orientation == "horizontal" and index == 1
+                    else None
                 ),
+                show_tooltip=(segment.orientation == "horizontal" and index == 1),
             )
-            for stage in points
+            for index, point in enumerate(segment.points)
         ],
         color=color,
-        stroke_width=0,
-        point=fch.ChartCirclePoint(radius=3, color=color),
+        stroke_width=2.3,
+        point=fch.ChartCirclePoint(radius=2.5, color=color),
+    )
+
+
+def _characteristic_point_series(point: CharacteristicPoint) -> fch.LineChartData:
+    color = GRAPHITE
+    return fch.LineChartData(
+        data=f"Punto {point.label}",
+        points=[
+            fch.LineChartDataPoint(
+                point.point.x,
+                point.point.y,
+                tooltip=fch.LineChartDataPointTooltip(
+                    text=(
+                        f"{point.label}\n"
+                        f"{point.x_name} = {point.point.x:.5f}\n"
+                        f"{point.y_name} = {point.point.y:.5f}"
+                    )
+                ),
+                show_tooltip=True,
+            )
+        ],
+        color=color,
+        stroke_width=2.3,
+        point=fch.ChartCirclePoint(radius=4, color=color),
     )
 
 
@@ -106,23 +141,23 @@ def build_mccabe_chart(
     expanded: bool = False,
 ) -> ft.Screenshot:
     series = [
-        _series("Equilibrio", data.equilibrium, "#20C9D2", curved=True),
-        _series("Diagonal", data.diagonal, GRAPHITE),
-        _series("LA", data.feed_line, "#8C62C5"),
-        _series("Rmin", data.minimum_reflux, "#F0A33A"),
-        _series("LOZE", data.rectifying, "#087CA4"),
-        _series("LOZA", data.stripping, "#D36C52"),
-    ]
-    series.extend(
         _series(
-            f"Etapa {segment.stage_number} {segment.orientation}",
-            segment.points,
-            "#061827",
+            "Equilibrio",
+            data.equilibrium,
+            "#20C9D2",
+            curved=True,
             show_tooltips=False,
-        )
-        for segment in data.stage_segments
+        ),
+        _series("Diagonal", data.diagonal, GRAPHITE, show_tooltips=False),
+        _series("LA", data.feed_line, "#8C62C5", show_tooltips=False),
+        _series("Rmin", data.minimum_reflux, "#F0A33A", show_tooltips=False),
+        _series("LOZE", data.rectifying, "#087CA4", show_tooltips=False),
+        _series("LOZA", data.stripping, "#D36C52", show_tooltips=False),
+    ]
+    series.extend(_stage_segment_series(segment) for segment in data.stage_segments)
+    series.extend(
+        _characteristic_point_series(point) for point in data.characteristic_points
     )
-    series.append(_stage_points_series(data.stage_points))
     chart = fch.LineChart(
         data_series=series,
         min_x=0,

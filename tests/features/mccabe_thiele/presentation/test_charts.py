@@ -27,26 +27,39 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
     assert any(str(name).startswith("Etapa 1") for name in names)
     assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
 
-    stage_segments = [
-        series for series in chart.data_series if str(series.data).startswith("Etapa ")
-    ]
-    assert all(
-        point.tooltip is None
-        for series in stage_segments
-        for point in series.points
-    )
-
-    stage_points = next(
-        series for series in chart.data_series if series.data == "Puntos de etapa"
-    )
-    assert len(stage_points.points) == mccabe_result.net
+    stage_segments = {
+        series.data: series
+        for series in chart.data_series
+        if str(series.data).startswith("Etapa ")
+    }
     first_step = mccabe_result.stages[0]
-    assert stage_points.points[0].tooltip.text == (
+    horizontal = stage_segments["Etapa 1 horizontal"]
+    vertical = stage_segments["Etapa 1 vertical"]
+    assert horizontal.points[0].show_tooltip is False
+    assert horizontal.points[1].show_tooltip is True
+    assert horizontal.points[1].tooltip.text == (
         f"Etapa {first_step.stage_number}\n"
         f"x = {first_step.equilibrium_x:.5f}\n"
         f"y = {first_step.equilibrium_y:.5f}"
     )
-    assert "rectification" not in stage_points.points[0].tooltip.text
+    assert "rectification" not in horizontal.points[1].tooltip.text
+    assert all(point.show_tooltip is False for point in vertical.points)
+
+    characteristic = {
+        series.data: series
+        for series in chart.data_series
+        if str(series.data).startswith("Punto ")
+    }
+    assert set(characteristic) == {"Punto Fondos", "Punto Alimentación", "Punto Destilado"}
+    assert characteristic["Punto Fondos"].points[0].tooltip.text.startswith(
+        "Fondos\nXw = "
+    )
+    assert characteristic["Punto Alimentación"].points[0].tooltip.text.startswith(
+        "Alimentación\nXf = "
+    )
+    assert characteristic["Punto Destilado"].points[0].tooltip.text.startswith(
+        "Destilado\nXd = "
+    )
 
 
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:
