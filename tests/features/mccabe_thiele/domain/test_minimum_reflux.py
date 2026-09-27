@@ -1,4 +1,5 @@
 from collections.abc import Callable
+import math
 
 import pytest
 
@@ -83,6 +84,22 @@ def test_multiple_close_nonmonotonic_feed_roots_are_unique_and_ordered(
     assert all(
         candidate.status is MinimumRefluxCandidateStatus.DISCOVERED
         for candidate in candidates
+    )
+
+
+def test_feed_discovery_finds_two_roots_inside_one_initial_interval(inputs) -> None:
+    line = OperatingLine("LA", 0.0, 0.5)
+    center = 100.5 / 512.0
+    roots = (center - 0.0005, center + 0.0005)
+    model = FunctionalEquilibrium(
+        lambda x: 0.5 + (x - center) ** 2 - 0.0005**2
+    )
+
+    candidates = find_feed_pinch_candidates(model, line, inputs)
+
+    assert tuple(candidate.x for candidate in candidates) == pytest.approx(
+        roots,
+        abs=1e-7,
     )
 
 
@@ -464,6 +481,87 @@ def test_operating_geometry_accepts_lines_below_equilibrium(inputs) -> None:
     assert assessment.is_feasible
     assert assessment.minimum_rectifying_margin >= -1e-8
     assert assessment.minimum_stripping_margin >= -1e-8
+
+
+def test_operating_geometry_detects_narrow_rectifying_violation(inputs) -> None:
+    center = 0.70313
+    width = 0.0002
+
+    def equilibrium(x_value: float) -> float:
+        if x_value < 0.5:
+            return 0.2 + 0.8 * x_value
+        rectifying = 0.75 * x_value + 0.225
+        return rectifying + 0.01 - 0.02 * math.exp(
+            -((x_value - center) / width) ** 2
+        )
+
+    assessment = evaluate_operating_geometry(
+        FunctionalEquilibrium(equilibrium),
+        inputs,
+        OperatingLine("LA", None, None, vertical_x=0.5),
+        3.0,
+    )
+
+    assert not assessment.is_feasible
+    assert assessment.minimum_rectifying_margin == pytest.approx(-0.01, abs=1e-5)
+    assert assessment.failure_reason == "invalid_rectifying_geometry"
+
+
+@pytest.mark.parametrize(
+    ("section", "expected_reason"),
+    [
+        ("rectifying", CandidateRejectionReason.INVALID_RECTIFYING_GEOMETRY),
+        ("stripping", CandidateRejectionReason.INVALID_STRIPPING_GEOMETRY),
+    ],
+)
+def test_candidate_geometry_rejection_identifies_failing_section(
+    inputs,
+    section,
+    expected_reason,
+) -> None:
+    center = 0.7 if section == "rectifying" else 0.3
+    width = 0.0002
+
+    def equilibrium(x_value: float) -> float:
+        if x_value >= 0.5:
+            line_y = 0.75 * x_value + 0.225
+            margin = 0.01
+            if section == "rectifying":
+                margin -= 0.02 * math.exp(-((x_value - center) / width) ** 2)
+            return line_y + margin
+        line_y = 1.25 * x_value - 0.025
+        margin = 0.01
+        if section == "stripping":
+            margin -= 0.02 * math.exp(-((x_value - center) / width) ** 2)
+        return line_y + margin
+
+    model = FunctionalEquilibrium(equilibrium)
+    feed_line = OperatingLine("LA", None, None, vertical_x=0.5)
+    candidate = MinimumRefluxCandidate(
+        MinimumRefluxCandidateKind.FEED_PINCH,
+        "feed",
+        3.0,
+        0.5,
+        0.6,
+        MinimumRefluxCandidateStatus.DISCOVERED,
+    )
+
+    classified = _classify_candidate(
+        candidate,
+        model,
+        inputs,
+        feed_line,
+        distillate_flow_kmol_h=50.0,
+        q=1.0,
+        flow_limits=calculate_reflux_flow_limits(
+            feed_flow_kmol_h=100.0,
+            distillate_flow_kmol_h=50.0,
+            q=1.0,
+        ),
+    )
+
+    assert classified.status is MinimumRefluxCandidateStatus.REJECTED
+    assert classified.rejection_reason is expected_reason
 
 
 def _geometry_assessment(feasible: bool, margin: float) -> OperatingGeometryAssessment:

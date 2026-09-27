@@ -1,7 +1,7 @@
 import math
 from typing import Protocol, runtime_checkable
 
-from scipy.optimize import brentq
+from scipy.optimize import brentq, minimize_scalar
 
 from destilacion_playstore.core.exceptions import RootNotBracketedError
 from destilacion_playstore.domain.components.models import (
@@ -115,11 +115,10 @@ class _EquilibriumBase:
     def crosses_diagonal(self, lower_x: float, upper_x: float) -> bool:
         lower, upper = sorted((lower_x, upper_x))
         coordinates = tuple(
-            lower + (upper - lower) * index / 200 for index in range(201)
+            lower + (upper - lower) * index / 64 for index in range(65)
         )
-        values = tuple(
-            self.equilibrium_y(x_value) - x_value for x_value in coordinates
-        )
+        residual = lambda x_value: self.equilibrium_y(x_value) - x_value
+        values = tuple(residual(x_value) for x_value in coordinates)
         for x_value, value in zip(coordinates, values):
             is_trivial_pure_endpoint = (
                 x_value <= COORDINATE_TOL
@@ -127,7 +126,7 @@ class _EquilibriumBase:
             )
             if not is_trivial_pure_endpoint and abs(value) <= DIAGONAL_TOL:
                 return True
-        return any(
+        if any(
             left_value * right_value < 0.0
             for left_x, right_x, left_value, right_value in zip(
                 coordinates,
@@ -137,7 +136,31 @@ class _EquilibriumBase:
             )
             if right_x > COORDINATE_TOL
             and left_x < 1.0 - COORDINATE_TOL
-        )
+        ):
+            return True
+        for left_x, right_x in zip(coordinates, coordinates[1:]):
+            result = minimize_scalar(
+                lambda x_value: abs(residual(x_value)),
+                bounds=(left_x, right_x),
+                method="bounded",
+                options={"xatol": COORDINATE_TOL, "maxiter": 64},
+            )
+            if not result.success or not math.isfinite(result.fun):
+                continue
+            endpoint_optimizer_tolerance = max(
+                COORDINATE_TOL,
+                10.0 * math.sqrt(math.ulp(1.0)),
+            )
+            is_trivial_pure_endpoint = (
+                result.x <= endpoint_optimizer_tolerance
+                or result.x >= 1.0 - endpoint_optimizer_tolerance
+            )
+            if (
+                not is_trivial_pure_endpoint
+                and result.fun <= DIAGONAL_TOL
+            ):
+                return True
+        return False
 
 
 class IdealEquilibriumModel(_EquilibriumBase):

@@ -152,3 +152,12 @@ def test_diagonal_crossing_outside_product_interval_does_not_block() -> None:
             return x_a + (x_a - 0.05) * 0.1
 
     assert not _EquilibriumBase.crosses_diagonal(Synthetic(), 0.1, 0.9)
+
+
+def test_tangential_azeotrope_between_grid_nodes_blocks() -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + (x_a - 0.102) ** 2
+
+    assert _EquilibriumBase.crosses_diagonal(Synthetic(), 0.1, 0.9)

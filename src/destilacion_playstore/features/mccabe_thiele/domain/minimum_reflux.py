@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
-from scipy.optimize import brentq
+from scipy.optimize import brentq, minimize_scalar
 
 from destilacion_playstore.core.exceptions import (
     McCabeValidationError,
@@ -24,6 +24,7 @@ from .models import (
 )
 from .tolerances import (
     ADAPTIVE_INITIAL_INTERVALS,
+    ADAPTIVE_MAX_DEPTH,
     COORDINATE_TOL,
     DERIVATIVE_STEP,
     FLOW_TOL_KMOL_H,
@@ -35,9 +36,6 @@ from .tolerances import (
     ROOT_RESIDUAL_TOL,
     TANGENCY_RESIDUAL_TOL,
 )
-
-_DISCOVERY_REFINEMENT_LEVELS = 3
-
 
 def _validate_flow_inputs(
     feed_flow_kmol_h: float,
@@ -173,17 +171,26 @@ def _operating_geometry_at_u(
         slope: float,
         intercept: float,
     ) -> float:
-        return min(
-            model.equilibrium_y(
-                lower + (upper - lower) * index / ADAPTIVE_INITIAL_INTERVALS
+        def margin(x_value: float) -> float:
+            return model.equilibrium_y(x_value) - (
+                slope * x_value + intercept
             )
-            - (
-                slope
-                * (lower + (upper - lower) * index / ADAPTIVE_INITIAL_INTERVALS)
-                + intercept
-            )
+
+        coordinates = tuple(
+            lower + (upper - lower) * index / ADAPTIVE_INITIAL_INTERVALS
             for index in range(ADAPTIVE_INITIAL_INTERVALS + 1)
         )
+        values = [margin(x_value) for x_value in coordinates]
+        for left_x, right_x in zip(coordinates, coordinates[1:]):
+            result = minimize_scalar(
+                margin,
+                bounds=(left_x, right_x),
+                method="bounded",
+                options={"xatol": COORDINATE_TOL, "maxiter": 64},
+            )
+            if result.success and math.isfinite(result.fun):
+                values.append(float(result.fun))
+        return min(values)
 
     rectifying_margin = minimum_margin(
         intersection_x,
@@ -210,13 +217,20 @@ def _operating_geometry_at_u(
         rectifying_margin >= -GEOMETRY_MARGIN_TOL
         and stripping_margin >= -GEOMETRY_MARGIN_TOL
     )
+    failure_reason: str | None = None
+    if not is_feasible:
+        failure_reason = (
+            "invalid_rectifying_geometry"
+            if rectifying_margin < stripping_margin
+            else "invalid_stripping_geometry"
+        )
     return OperatingGeometryAssessment(
         is_feasible=is_feasible,
         feed_intersection_x=intersection_x,
         feed_intersection_y=intersection_y,
         minimum_rectifying_margin=rectifying_margin,
         minimum_stripping_margin=stripping_margin,
-        failure_reason=None if is_feasible else "operating_line_above_equilibrium",
+        failure_reason=failure_reason,
     )
 
 
@@ -380,11 +394,23 @@ def _classify_candidate(
         max(0.0, candidate.r_value),
     )
     if not assessment.is_feasible:
+        rejection_by_failure = {
+            "invalid_feed_intersection": (
+                CandidateRejectionReason.INVALID_FEED_INTERSECTION
+            ),
+            "invalid_rectifying_geometry": (
+                CandidateRejectionReason.INVALID_RECTIFYING_GEOMETRY
+            ),
+            "invalid_stripping_geometry": (
+                CandidateRejectionReason.INVALID_STRIPPING_GEOMETRY
+            ),
+        }
         return _reject(
             candidate,
-            CandidateRejectionReason.INVALID_FEED_INTERSECTION
-            if assessment.failure_reason == "invalid_feed_intersection"
-            else CandidateRejectionReason.INVALID_STRIPPING_GEOMETRY,
+            rejection_by_failure.get(
+                assessment.failure_reason,
+                CandidateRejectionReason.NONFINITE_VALUE,
+            ),
         )
     if (
         candidate.kind is MinimumRefluxCandidateKind.RECTIFYING_TANGENCY
@@ -433,58 +459,86 @@ def _find_roots(
     lower: float = 0.0,
     upper: float = 1.0,
 ) -> tuple[float, ...]:
-    interval_count = ADAPTIVE_INITIAL_INTERVALS * (
-        2**_DISCOVERY_REFINEMENT_LEVELS
-    )
-    grid = tuple(
-        lower + (upper - lower) * index / interval_count
-        for index in range(interval_count + 1)
-    )
-    values = tuple(function(x_value) for x_value in grid)
-    roots: list[float] = []
+    coordinates = {
+        lower + (upper - lower) * index / ADAPTIVE_INITIAL_INTERVALS
+        for index in range(ADAPTIVE_INITIAL_INTERVALS + 1)
+    }
 
-    if math.isfinite(values[0]) and abs(values[0]) <= residual_tolerance:
-        roots.append(lower)
-    if math.isfinite(values[-1]) and abs(values[-1]) <= residual_tolerance:
-        roots.append(upper)
+    for _ in range(ADAPTIVE_MAX_DEPTH):
+        ordered = sorted(coordinates)
+        additions: set[float] = set()
+        for left_x, right_x in zip(ordered, ordered[1:]):
+            midpoint = (left_x + right_x) / 2.0
+            left_value = function(left_x)
+            midpoint_value = function(midpoint)
+            right_value = function(right_x)
+            if not all(
+                math.isfinite(value)
+                for value in (left_value, midpoint_value, right_value)
+            ):
+                continue
+            left_slope = (midpoint_value - left_value) / (midpoint - left_x)
+            right_slope = (right_value - midpoint_value) / (right_x - midpoint)
+            curvature = abs(
+                midpoint_value - (left_value + right_value) / 2.0
+            )
+            scale = max(
+                abs(left_value),
+                abs(midpoint_value),
+                abs(right_value),
+                residual_tolerance,
+            )
+            needs_refinement = (
+                left_value * midpoint_value <= 0.0
+                or midpoint_value * right_value <= 0.0
+                or left_slope * right_slope <= 0.0
+                or abs(midpoint_value)
+                < 0.5 * min(abs(left_value), abs(right_value))
+                or curvature > max(residual_tolerance, 0.05 * scale)
+            )
+            if needs_refinement:
+                additions.add(midpoint)
+        if not additions:
+            break
+        coordinates.update(additions)
 
-    for left_x, right_x, left_value, right_value in zip(
-        grid,
-        grid[1:],
-        values,
-        values[1:],
-    ):
-        if not math.isfinite(left_value) or not math.isfinite(right_value):
-            continue
-        if abs(left_value) <= 1e-14:
-            roots.append(left_x)
-        if left_value * right_value < 0.0:
-            roots.append(brentq(function, left_x, right_x))
-
+    ordered = sorted(coordinates)
+    stationary_points: list[float] = []
     derivative_values = tuple(
-        _finite_difference(function, x_value) for x_value in grid
+        _finite_difference(function, x_value) for x_value in ordered
     )
     for left_x, right_x, left_value, right_value in zip(
-        grid,
-        grid[1:],
+        ordered,
+        ordered[1:],
         derivative_values,
         derivative_values[1:],
     ):
         if not math.isfinite(left_value) or not math.isfinite(right_value):
             continue
-        stationary: float | None = None
         if abs(left_value) <= 1e-14:
-            stationary = left_x
+            stationary_points.append(left_x)
         elif left_value * right_value < 0.0:
-            stationary = brentq(
-                lambda value: _finite_difference(function, value),
-                left_x,
-                right_x,
+            stationary_points.append(
+                brentq(
+                    lambda value: _finite_difference(function, value),
+                    left_x,
+                    right_x,
+                )
             )
-        if stationary is not None:
-            residual = function(stationary)
-            if math.isfinite(residual) and abs(residual) <= residual_tolerance:
-                roots.append(stationary)
+
+    search_points = sorted({*ordered, *stationary_points})
+    roots: list[float] = []
+    for x_value in (lower, upper, *stationary_points):
+        value = function(x_value)
+        if math.isfinite(value) and abs(value) <= residual_tolerance:
+            roots.append(x_value)
+    for left_x, right_x in zip(search_points, search_points[1:]):
+        left_value = function(left_x)
+        right_value = function(right_x)
+        if not math.isfinite(left_value) or not math.isfinite(right_value):
+            continue
+        if left_value * right_value < 0.0:
+            roots.append(brentq(function, left_x, right_x))
 
     return _deduplicate(roots)
 
