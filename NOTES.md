@@ -107,8 +107,8 @@
   including nontrivial roots at product compositions while ignoring only the
   trivial pure-component equalities at global zero and one.
 - Operating flows `L`, `V`, `L_bar`, and `V_bar` are stored in the McCabe
-  result for later use but intentionally have no new visual cards in this
-  domain correction.
+  result and the Summary tab displays those operating-reflux values in four
+  cards between the D/W cards and the operating-line equations.
 - McCabe feed-line presentation is labeled `LA` and is drawn only between the
   feed point on the diagonal `(zF, zF)` and the common LA--LOZE--LOZA
   intersection. The summary renders LOZE, LOZA, and LA equations in Markdown;

@@ -156,6 +156,8 @@ class McCabeThieleView:
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
         self.summary_cards: tuple[ft.Container, ...] = ()
+        self.summary_internal_flow_cards: tuple[ft.Container, ...] = ()
+        self.summary_internal_flows = ft.Column(spacing=10)
         self.summary = ft.Column(controls=[self.summary_context], spacing=12)
         self.equilibrium_table = ft.DataTable(columns=[], rows=[])
         self.stage_table = ft.DataTable(columns=[], rows=[])
@@ -281,6 +283,37 @@ class McCabeThieleView:
             _summary_card("D", f"{result.distillate_flow_kmol_h:.3f} kmol/h", columns=6),
             _summary_card("W", f"{result.bottoms_flow_kmol_h:.3f} kmol/h", columns=6),
         )
+        flows = result.internal_flows_at_operating_reflux
+        self.summary_internal_flow_cards = (
+            _summary_card(
+                "L",
+                f"{flows.liquid_rectifying_kmol_h:.3f} kmol/h",
+                columns=6,
+            ),
+            _summary_card(
+                "V",
+                f"{flows.vapor_rectifying_kmol_h:.3f} kmol/h",
+                columns=6,
+            ),
+            _summary_card(
+                "L̄",
+                f"{flows.liquid_stripping_kmol_h:.3f} kmol/h",
+                columns=6,
+            ),
+            _summary_card(
+                "V̄",
+                f"{flows.vapor_stripping_kmol_h:.3f} kmol/h",
+                columns=6,
+            ),
+        )
+        self.summary_internal_flows.controls = [
+            ft.Text("Flujos internos", size=16, weight=ft.FontWeight.BOLD),
+            ft.ResponsiveRow(
+                controls=list(self.summary_internal_flow_cards),
+                spacing=10,
+                run_spacing=10,
+            ),
+        ]
         self.summary_equations.controls = [
             ft.Container(
                 bgcolor="#FFFFFF",
@@ -298,6 +331,7 @@ class McCabeThieleView:
                 content=self.summary_context,
             ),
             ft.ResponsiveRow(controls=list(self.summary_cards), spacing=10, run_spacing=10),
+            self.summary_internal_flows,
             self.summary_equations,
         ]
         self.equilibrium_table = ft.DataTable(

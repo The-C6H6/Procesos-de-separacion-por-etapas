@@ -1,6 +1,9 @@
+from dataclasses import replace
+
 import flet as ft
 
 from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import CalculateMcCabeThiele
+from destilacion_playstore.features.mccabe_thiele.domain.models import InternalFlows
 from destilacion_playstore.features.mccabe_thiele.presentation.view import McCabeThieleView
 from destilacion_playstore.infrastructure.database.component_repository import ComponentRepository
 from destilacion_playstore.infrastructure.database.connection import get_connection
@@ -137,6 +140,38 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
         assert f"**{label}:**" in block.content.value
     assert view.equilibrium_table.rows
     assert view.stage_table.rows
+    connection.close()
+
+
+def test_summary_displays_stored_operating_internal_flows() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+    execute = view._use_case.execute
+    stored_flows = InternalFlows(11.111, 22.222, 33.333, 44.444)
+    view._use_case.execute = lambda inputs: replace(
+        execute(inputs),
+        internal_flows_at_operating_reflux=stored_flows,
+    )
+
+    view.calculate()
+
+    assert view.summary_internal_flows.controls[0].value == "Flujos internos"
+    cards = view.summary_internal_flow_cards
+    assert [card.data for card in cards] == ["L", "V", "L̄", "V̄"]
+    assert [card.col for card in cards] == [
+        {"xs": 6, "md": 6},
+        {"xs": 6, "md": 6},
+        {"xs": 6, "md": 6},
+        {"xs": 6, "md": 6},
+    ]
+    assert [card.content.controls[1].value for card in cards] == [
+        "11.111 kmol/h",
+        "22.222 kmol/h",
+        "33.333 kmol/h",
+        "44.444 kmol/h",
+    ]
+    assert view.summary.controls[2] is view.summary_internal_flows
+    assert view.summary.controls[3] is view.summary_equations
     connection.close()
 
 
