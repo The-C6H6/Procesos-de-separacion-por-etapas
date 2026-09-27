@@ -105,9 +105,15 @@ def test_multiple_factor_at_or_below_one_is_rejected(inputs, factor) -> None:
         )
 
 
-def test_multiple_mode_rejects_zero_effective_minimum(inputs) -> None:
-    with pytest.raises(InsufficientRefluxError):
+def test_multiple_mode_explains_zero_effective_minimum(inputs) -> None:
+    with pytest.raises(InsufficientRefluxError) as error:
         resolve_operating_reflux(inputs, minimum_result(0.0))
+
+    assert str(error.value) == (
+        "El reflujo mínimo calculado es de cero. No es posible determinar "
+        "Rop como múltiplo de Rmin.\n\n"
+        'Selecciona "Reflujo directo" e introduce un Rop mayor que 0.'
+    )
 
 
 def test_positive_direct_reflux_is_allowed_for_zero_minimum(inputs) -> None:

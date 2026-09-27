@@ -30,6 +30,15 @@ def resolve_operating_reflux(
     inputs: McCabeInputs,
     minimum: MinimumRefluxResult,
 ) -> OperatingRefluxResult:
+    if (
+        inputs.reflux_mode is RefluxMode.MULTIPLE
+        and abs(minimum.r_min_effective) <= REFLUX_TOL
+    ):
+        raise InsufficientRefluxError(
+            "El reflujo mínimo calculado es de cero. No es posible determinar "
+            "Rop como múltiplo de Rmin.\n\n"
+            'Selecciona "Reflujo directo" e introduce un Rop mayor que 0.'
+        )
     r_operating = (
         inputs.reflux_value * minimum.r_min_effective
         if inputs.reflux_mode is RefluxMode.MULTIPLE
