@@ -36,6 +36,7 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
     horizontal = stage_segments["Etapa 1 horizontal"]
     vertical = stage_segments["Etapa 1 vertical"]
     assert horizontal.points[0].show_tooltip is False
+    assert horizontal.points[0].tooltip is not None
     assert horizontal.points[1].show_tooltip is True
     assert horizontal.points[1].tooltip.text == (
         f"Etapa {first_step.stage_number}\n"
@@ -44,6 +45,18 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
     )
     assert "rectification" not in horizontal.points[1].tooltip.text
     assert all(point.show_tooltip is False for point in vertical.points)
+    assert all(point.tooltip is not None for point in vertical.points)
+
+    noninteractive_series = [
+        series
+        for series in chart.data_series
+        if series.data in {"Equilibrio", "Diagonal", "LA", "Rmin", "LOZE", "LOZA"}
+    ]
+    assert all(
+        point.tooltip is not None
+        for series in noninteractive_series
+        for point in series.points
+    )
 
     characteristic = {
         series.data: series

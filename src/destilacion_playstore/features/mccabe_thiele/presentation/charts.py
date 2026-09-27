@@ -43,12 +43,8 @@ def _series(
             fch.LineChartDataPoint(
                 point.x,
                 point.y,
-                tooltip=(
-                    fch.LineChartDataPointTooltip(
-                        text=f"{tooltip_prefix}x={point.x:.3f}, y={point.y:.3f}"
-                    )
-                    if show_tooltips
-                    else None
+                tooltip=fch.LineChartDataPointTooltip(
+                    text=f"{tooltip_prefix}x={point.x:.3f}, y={point.y:.3f}"
                 ),
                 show_tooltip=show_tooltips,
             )
@@ -69,16 +65,12 @@ def _stage_segment_series(segment: StageSegment) -> fch.LineChartData:
             fch.LineChartDataPoint(
                 point.x,
                 point.y,
-                tooltip=(
-                    fch.LineChartDataPointTooltip(
-                        text=(
-                            f"Etapa {segment.stage_number}\n"
-                            f"x = {point.x:.5f}\n"
-                            f"y = {point.y:.5f}"
-                        )
+                tooltip=fch.LineChartDataPointTooltip(
+                    text=(
+                        f"Etapa {segment.stage_number}\n"
+                        f"x = {point.x:.5f}\n"
+                        f"y = {point.y:.5f}"
                     )
-                    if segment.orientation == "horizontal" and index == 1
-                    else None
                 ),
                 show_tooltip=(segment.orientation == "horizontal" and index == 1),
             )
