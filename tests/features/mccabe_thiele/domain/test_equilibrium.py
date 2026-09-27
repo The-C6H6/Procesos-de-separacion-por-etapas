@@ -179,3 +179,12 @@ def test_tangential_contact_only_at_pure_endpoints_does_not_block() -> None:
             return x_a + 0.1 * x_a**2 * (1.0 - x_a) ** 2
 
     assert not _EquilibriumBase.crosses_diagonal(Synthetic(), 0.0, 1.0)
+
+
+def test_near_endpoint_azeotrope_survives_exact_pure_endpoint() -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + x_a * (x_a - 1e-7) ** 2
+
+    assert _EquilibriumBase.crosses_diagonal(Synthetic(), 0.0, 0.9)

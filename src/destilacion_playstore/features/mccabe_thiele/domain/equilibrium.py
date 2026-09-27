@@ -26,7 +26,7 @@ from destilacion_playstore.features.nonideal.domain.van_laar import (
 )
 
 from .models import McCabeEquilibriumPoint
-from .tolerances import COORDINATE_TOL, DIAGONAL_TOL
+from .tolerances import COORDINATE_TOL, DERIVATIVE_STEP, DIAGONAL_TOL
 
 
 @runtime_checkable
@@ -118,6 +118,30 @@ class _EquilibriumBase:
             lower + (upper - lower) * index / 64 for index in range(65)
         )
         residual = lambda x_value: self.equilibrium_y(x_value) - x_value
+
+        def residual_derivative(x_value: float) -> float:
+            if 4.0 * COORDINATE_TOL < x_value < 1.0 - 4.0 * COORDINATE_TOL:
+                step = min(
+                    DERIVATIVE_STEP,
+                    x_value / 4.0,
+                    (1.0 - x_value) / 4.0,
+                )
+                return (
+                    residual(x_value + step) - residual(x_value - step)
+                ) / (2.0 * step)
+            if x_value <= 4.0 * COORDINATE_TOL:
+                step = min(DERIVATIVE_STEP, (1.0 - x_value) / 2.0)
+                return (
+                    -3.0 * residual(x_value)
+                    + 4.0 * residual(x_value + step)
+                    - residual(x_value + 2.0 * step)
+                ) / (2.0 * step)
+            step = min(DERIVATIVE_STEP, x_value / 2.0)
+            return (
+                3.0 * residual(x_value)
+                - 4.0 * residual(x_value - step)
+                + residual(x_value - 2.0 * step)
+            ) / (2.0 * step)
         values = tuple(residual(x_value) for x_value in coordinates)
         for x_value, value in zip(coordinates, values):
             is_trivial_pure_endpoint = (
@@ -162,6 +186,34 @@ class _EquilibriumBase:
             if (
                 not is_trivial_pure_endpoint
                 and result.fun <= DIAGONAL_TOL
+            ):
+                return True
+            stationary = minimize_scalar(
+                lambda x_value: abs(residual_derivative(x_value)),
+                bounds=(left_x, right_x),
+                method="bounded",
+                options={"xatol": COORDINATE_TOL, "maxiter": 64},
+            )
+            stationary_near_lower = (
+                stationary.x <= endpoint_optimizer_tolerance
+                and residual(0.0) == 0.0
+            )
+            stationary_near_upper = (
+                stationary.x >= 1.0 - endpoint_optimizer_tolerance
+                and residual(1.0) == 0.0
+            )
+            stationary_is_pure_boundary = (
+                stationary_near_lower
+                and abs(residual_derivative(0.0)) <= stationary.fun
+            ) or (
+                stationary_near_upper
+                and abs(residual_derivative(1.0)) <= stationary.fun
+            )
+            if (
+                stationary.success
+                and not stationary_is_pure_boundary
+                and COORDINATE_TOL < stationary.x < 1.0 - COORDINATE_TOL
+                and abs(residual(stationary.x)) <= DIAGONAL_TOL
             ):
                 return True
         return False
