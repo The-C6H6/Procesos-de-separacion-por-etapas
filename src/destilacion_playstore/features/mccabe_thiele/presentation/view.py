@@ -10,7 +10,7 @@ from destilacion_playstore.features.mccabe_thiele.domain.models import Equilibri
 
 from .chart_data import build_chart_data
 from .charts import build_expanded_chart_dialog, build_mccabe_chart, build_txy_chart
-from .procedure import build_operating_lines_markdown, build_procedure, format_stage_section
+from .procedure import build_operating_line_markdowns, build_procedure, format_stage_section
 from .state import McCabeModuleState
 
 if TYPE_CHECKING:
@@ -151,7 +151,10 @@ class McCabeThieleView:
         )
         self.error_banner = ft.Text(color="#B3261E")
         self.summary_context = ft.Text("Completa las entradas y calcula el diseño.")
-        self.summary_equations = ft.Markdown("")
+        self.summary_equations = ft.Column(
+            spacing=12,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
         self.summary_cards: tuple[ft.Container, ...] = ()
         self.summary = ft.Column(controls=[self.summary_context], spacing=12)
         self.equilibrium_table = ft.DataTable(columns=[], rows=[])
@@ -278,7 +281,15 @@ class McCabeThieleView:
             _summary_card("D", f"{result.distillate_flow_kmol_h:.3f} kmol/h", columns=6),
             _summary_card("W", f"{result.bottoms_flow_kmol_h:.3f} kmol/h", columns=6),
         )
-        self.summary_equations.value = build_operating_lines_markdown(result)
+        self.summary_equations.controls = [
+            ft.Container(
+                bgcolor="#FFFFFF",
+                border_radius=14,
+                padding=14,
+                content=ft.Markdown(markdown),
+            )
+            for markdown in build_operating_line_markdowns(result)
+        ]
         self.summary.controls = [
             ft.Container(
                 bgcolor="#FFFFFF",
@@ -287,12 +298,7 @@ class McCabeThieleView:
                 content=self.summary_context,
             ),
             ft.ResponsiveRow(controls=list(self.summary_cards), spacing=10, run_spacing=10),
-            ft.Container(
-                bgcolor="#FFFFFF",
-                border_radius=14,
-                padding=14,
-                content=self.summary_equations,
-            ),
+            self.summary_equations,
         ]
         self.equilibrium_table = ft.DataTable(
             expand=True,

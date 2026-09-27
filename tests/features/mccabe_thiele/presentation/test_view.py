@@ -127,8 +127,14 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
         "Rmin", "Rop", "q", "NET", "NPT", "Plato alim.", "D", "W"
     }
     assert all(card.border_radius == 14 for card in view.summary_cards)
-    assert isinstance(view.summary_equations, ft.Markdown)
-    assert "**LOZE:**" in view.summary_equations.value
+    assert isinstance(view.summary_equations, ft.Column)
+    assert view.summary_equations.horizontal_alignment == ft.CrossAxisAlignment.STRETCH
+    assert len(view.summary_equations.controls) == 3
+    for label, block in zip(("LOZE", "LOZA", "LA"), view.summary_equations.controls):
+        assert isinstance(block, ft.Container)
+        assert block.border_radius == 14
+        assert isinstance(block.content, ft.Markdown)
+        assert f"**{label}:**" in block.content.value
     assert view.equilibrium_table.rows
     assert view.stage_table.rows
     connection.close()

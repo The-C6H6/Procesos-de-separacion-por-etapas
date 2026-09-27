@@ -27,20 +27,22 @@ def _line_equation(
     )
 
 
-def build_operating_lines_markdown(result: McCabeThieleResult) -> str:
+def build_operating_line_markdowns(result: McCabeThieleResult) -> tuple[str, str, str]:
     lines = result.operating_lines
-    return "\n\n\n".join(
-        (
-            _line_equation("LOZE", lines.rectifying.slope, lines.rectifying.intercept),
-            _line_equation("LOZA", lines.stripping.slope, lines.stripping.intercept),
-            _line_equation(
-                "LA",
-                lines.feed_line.slope,
-                lines.feed_line.intercept,
-                lines.feed_line.vertical_x,
-            ),
-        )
+    return (
+        _line_equation("LOZE", lines.rectifying.slope, lines.rectifying.intercept),
+        _line_equation("LOZA", lines.stripping.slope, lines.stripping.intercept),
+        _line_equation(
+            "LA",
+            lines.feed_line.slope,
+            lines.feed_line.intercept,
+            lines.feed_line.vertical_x,
+        ),
     )
+
+
+def build_operating_lines_markdown(result: McCabeThieleResult) -> str:
+    return "\n\n\n".join(build_operating_line_markdowns(result))
 
 
 def build_procedure(result: McCabeThieleResult) -> str:
