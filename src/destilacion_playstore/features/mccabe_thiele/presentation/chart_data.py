@@ -140,6 +140,12 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
                 XYPoint(result.inputs.bottoms_x_a, result.inputs.bottoms_x_a),
             ),
             CharacteristicPoint(
+                "Intersección",
+                "Xi",
+                "Yi",
+                XYPoint(intersection_x, intersection_y),
+            ),
+            CharacteristicPoint(
                 "Alimentación",
                 "Xf",
                 "Yf",

@@ -93,19 +93,23 @@ def _characteristic_points_series(
                 point.point.x,
                 point.point.y,
                 tooltip=fch.LineChartDataPointTooltip(
-                    text=(
-                        f"{point.label}\n"
-                        f"{point.x_name} = {point.point.x:.5f}\n"
-                        f"{point.y_name} = {point.point.y:.5f}"
-                    )
+                    text=_characteristic_text(point)
                 ),
-                show_tooltip=True,
+                show_tooltip=False,
             )
             for point in points
         ],
         color=color,
         stroke_width=2.3,
         point=fch.ChartCirclePoint(radius=4, color=color),
+    )
+
+
+def _characteristic_text(point: CharacteristicPoint) -> str:
+    return (
+        f"{point.label}\n"
+        f"{point.x_name} = {point.point.x:.5f}\n"
+        f"{point.y_name} = {point.point.y:.5f}"
     )
 
 
@@ -151,6 +155,41 @@ def build_mccabe_chart(
     ]
     series.append(_stage_path_series(data.stage_path))
     series.append(_characteristic_points_series(data.characteristic_points))
+    characteristic_series_index = len(series) - 1
+    characteristic_tooltip = ft.Container(
+        right=12,
+        top=12,
+        visible=False,
+        bgcolor="#DCE9ED",
+        border_radius=10,
+        padding=10,
+        content=ft.Text(color=GRAPHITE, size=12),
+    )
+
+    def handle_chart_event(event: fch.LineChartEvent) -> None:
+        if event.type == fch.ChartEventType.POINTER_EXIT:
+            characteristic_tooltip.visible = False
+        else:
+            selected = next(
+                (
+                    spot
+                    for spot in event.spots
+                    if spot.bar_index == characteristic_series_index
+                    and 0 <= spot.spot_index < len(data.characteristic_points)
+                ),
+                None,
+            )
+            characteristic_tooltip.visible = selected is not None
+            if selected is not None:
+                characteristic_tooltip.content.value = _characteristic_text(
+                    data.characteristic_points[selected.spot_index]
+                )
+        try:
+            characteristic_tooltip.page
+        except RuntimeError:
+            return
+        characteristic_tooltip.update()
+
     chart = fch.LineChart(
         data_series=series,
         min_x=0,
@@ -163,12 +202,13 @@ def build_mccabe_chart(
         vertical_grid_lines=fch.ChartGridLines(interval=0.1, color=ft.Colors.GREY_300),
         aspect_ratio=1.05 if expanded else 1.45,
         margin=12,
+        on_event=handle_chart_event,
     )
     control = ft.Screenshot(
         data=data,
         content=ft.Column(
             controls=[
-                chart,
+                ft.Stack(controls=[chart, characteristic_tooltip]),
                 _legend(
                     (
                         ("#20C9D2", "Equilibrio"),

@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import flet as ft
 import flet_charts as fch
 
@@ -11,8 +13,12 @@ from destilacion_playstore.features.mccabe_thiele.presentation.charts import (
 
 def _chart(control: ft.Screenshot) -> fch.LineChart:
     assert isinstance(control.content, ft.Column)
-    assert isinstance(control.content.controls[0], fch.LineChart)
-    return control.content.controls[0]
+    chart_area = control.content.controls[0]
+    if isinstance(chart_area, ft.Stack):
+        assert isinstance(chart_area.controls[0], fch.LineChart)
+        return chart_area.controls[0]
+    assert isinstance(chart_area, fch.LineChart)
+    return chart_area
 
 
 def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result) -> None:
@@ -58,10 +64,45 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
         for series in chart.data_series
         if series.data == "Puntos característicos"
     )
-    assert len(characteristic.points) == 3
+    assert len(characteristic.points) == 4
+    assert all(point.show_tooltip is False for point in characteristic.points)
     assert characteristic.points[0].tooltip.text.startswith("Fondos\nXw = ")
-    assert characteristic.points[1].tooltip.text.startswith("Alimentación\nXf = ")
-    assert characteristic.points[2].tooltip.text.startswith("Destilado\nXd = ")
+    assert characteristic.points[1].tooltip.text.startswith("Intersección\nXi = ")
+    assert characteristic.points[2].tooltip.text.startswith("Alimentación\nXf = ")
+    assert characteristic.points[3].tooltip.text.startswith("Destilado\nXd = ")
+
+
+def test_characteristic_points_show_a_controlled_hover_panel(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+    screenshot = build_mccabe_chart(data)
+    assert isinstance(screenshot.content.controls[0], ft.Stack)
+    stack = screenshot.content.controls[0]
+    chart = stack.controls[0]
+    panel = stack.controls[1]
+    characteristic_index = next(
+        index
+        for index, series in enumerate(chart.data_series)
+        if series.data == "Puntos característicos"
+    )
+
+    chart.on_event(
+        SimpleNamespace(
+            type=fch.ChartEventType.POINTER_HOVER,
+            spots=[SimpleNamespace(bar_index=characteristic_index, spot_index=1)],
+        )
+    )
+
+    assert panel.visible is True
+    assert panel.content.value == (
+        "Intersección\n"
+        f"Xi = {mccabe_result.operating_lines.intersection_x:.5f}\n"
+        f"Yi = {mccabe_result.operating_lines.intersection_y:.5f}"
+    )
+
+    chart.on_event(
+        SimpleNamespace(type=fch.ChartEventType.POINTER_EXIT, spots=[])
+    )
+    assert panel.visible is False
 
 
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:
