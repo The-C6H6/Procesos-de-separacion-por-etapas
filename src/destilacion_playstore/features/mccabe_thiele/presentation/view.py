@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 INPUT_WIDTH = 340
 INPUT_SPACING = 14
+TAB_VIEW_HEIGHT = 620
 
 
 def _input_section(
@@ -120,7 +121,13 @@ class McCabeThieleView:
         self.equilibrium_table = ft.DataTable(columns=[], rows=[])
         self.stage_table = ft.DataTable(columns=[], rows=[])
         self.tab_bar = ft.TabBar(tabs=[ft.Tab(label=value) for value in ("Resumen", "McCabe", "T-x-y", "Tabla")])
-        self.tab_view = ft.TabBarView(controls=[ft.Column(), ft.Column(), ft.Column(), ft.Column()])
+        self.tab_view = ft.TabBarView(
+            height=TAB_VIEW_HEIGHT,
+            controls=[
+                ft.Column(scroll=ft.ScrollMode.AUTO)
+                for _ in range(4)
+            ],
+        )
         self.tabs = ft.Tabs(content=ft.Column(controls=[self.tab_bar, self.tab_view]), length=4, visible=False)
         self.procedure = ft.ExpansionTile(title="Ver procedimiento", controls=[])
         self.export_pdf_button = ft.Button("Exportar PDF", disabled=True, on_click=self._export_pdf if export_controller else None)
@@ -233,10 +240,10 @@ class McCabeThieleView:
             rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(step.section)), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
         )
         self.tab_view.controls = [
-            ft.Column(controls=[self.summary]),
-            ft.Column(controls=[ft.Row(controls=[ft.Text("Diagrama McCabe–Thiele"), ft.IconButton(ft.Icons.FULLSCREEN, on_click=lambda _: self._open_expanded())]), build_mccabe_chart(self.chart_data)]),
-            ft.Column(controls=[build_txy_chart(self.chart_data)]),
-            ft.Column(controls=[ft.Text("Equilibrio", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.equilibrium_table], scroll=ft.ScrollMode.AUTO), ft.Text("Etapas", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.stage_table], scroll=ft.ScrollMode.AUTO)]),
+            ft.Column(controls=[self.summary], scroll=ft.ScrollMode.AUTO),
+            ft.Column(controls=[ft.Row(controls=[ft.Text("Diagrama McCabe–Thiele"), ft.IconButton(ft.Icons.FULLSCREEN, on_click=lambda _: self._open_expanded())]), build_mccabe_chart(self.chart_data)], scroll=ft.ScrollMode.AUTO),
+            ft.Column(controls=[build_txy_chart(self.chart_data)], scroll=ft.ScrollMode.AUTO),
+            ft.Column(controls=[ft.Text("Equilibrio", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.equilibrium_table], scroll=ft.ScrollMode.AUTO), ft.Text("Etapas", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.stage_table], scroll=ft.ScrollMode.AUTO)], scroll=ft.ScrollMode.AUTO),
         ]
         self.tabs.visible = True
         self.procedure.controls = [ft.Markdown(build_procedure(result))]

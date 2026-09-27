@@ -121,6 +121,17 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
     connection.close()
 
 
+def test_result_tab_view_has_bounded_height_and_scrollable_pages() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    view.calculate()
+
+    assert view.tab_view.height == 620
+    assert all(page.scroll == ft.ScrollMode.AUTO for page in view.tab_view.controls)
+    connection.close()
+
+
 def test_invalid_numeric_text_is_controlled_and_disables_exports() -> None:
     view, connection = build_view()
     configure_valid(view)
