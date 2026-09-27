@@ -24,28 +24,23 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
     for expected in ("Equilibrio", "Diagonal", "LA", "Rmin", "LOZE", "LOZA"):
         assert expected in names
     assert "q-line" not in names
-    assert any(str(name).startswith("Etapa 1") for name in names)
+    assert names.count("Etapas") == 1
+    assert not any(str(name).startswith("Etapa 1") for name in names)
     assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
 
-    stage_segments = {
-        series.data: series
-        for series in chart.data_series
-        if str(series.data).startswith("Etapa ")
-    }
+    stage_series = next(series for series in chart.data_series if series.data == "Etapas")
     first_step = mccabe_result.stages[0]
-    horizontal = stage_segments["Etapa 1 horizontal"]
-    vertical = stage_segments["Etapa 1 vertical"]
-    assert horizontal.points[0].show_tooltip is False
-    assert horizontal.points[0].tooltip is not None
-    assert horizontal.points[1].show_tooltip is True
-    assert horizontal.points[1].tooltip.text == (
+    interactive_stage_points = [
+        point for point in stage_series.points if point.show_tooltip
+    ]
+    assert len(interactive_stage_points) == mccabe_result.net
+    assert interactive_stage_points[0].tooltip.text == (
         f"Etapa {first_step.stage_number}\n"
         f"x = {first_step.equilibrium_x:.5f}\n"
         f"y = {first_step.equilibrium_y:.5f}"
     )
-    assert "rectification" not in horizontal.points[1].tooltip.text
-    assert all(point.show_tooltip is False for point in vertical.points)
-    assert all(point.tooltip is not None for point in vertical.points)
+    assert "rectification" not in interactive_stage_points[0].tooltip.text
+    assert all(point.tooltip is not None for point in stage_series.points)
 
     noninteractive_series = [
         series
@@ -58,28 +53,15 @@ def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result
         for point in series.points
     )
 
-    characteristic = {
-        series.data: series
+    characteristic = next(
+        series
         for series in chart.data_series
-        if str(series.data).startswith("Punto ")
-    }
-    assert set(characteristic) == {"Punto Fondos", "Punto Alimentación", "Punto Destilado"}
-    assert characteristic["Punto Fondos"].points[0].tooltip.text.startswith(
-        "Fondos\nXw = "
+        if series.data == "Puntos característicos"
     )
-    assert characteristic["Punto Alimentación"].points[0].tooltip.text.startswith(
-        "Alimentación\nXf = "
-    )
-    assert characteristic["Punto Destilado"].points[0].tooltip.text.startswith(
-        "Destilado\nXd = "
-    )
-
-    names = [series.data for series in chart.data_series]
-    for stage_number in range(1, mccabe_result.net + 1):
-        assert names.index(f"Etapa {stage_number} vertical") < names.index(
-            f"Etapa {stage_number} horizontal"
-        )
-    assert names.index("Etapa 1 horizontal") < names.index("Punto Fondos")
+    assert len(characteristic.points) == 3
+    assert characteristic.points[0].tooltip.text.startswith("Fondos\nXw = ")
+    assert characteristic.points[1].tooltip.text.startswith("Alimentación\nXf = ")
+    assert characteristic.points[2].tooltip.text.startswith("Destilado\nXd = ")
 
 
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:

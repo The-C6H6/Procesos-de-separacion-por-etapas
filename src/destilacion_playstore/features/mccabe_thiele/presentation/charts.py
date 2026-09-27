@@ -8,7 +8,7 @@ from destilacion_playstore.core.theme import GRAPHITE
 from .chart_data import (
     CharacteristicPoint,
     McCabeChartData,
-    StageSegment,
+    StagePathPoint,
     XYPoint,
 )
 
@@ -57,24 +57,24 @@ def _series(
     )
 
 
-def _stage_segment_series(segment: StageSegment) -> fch.LineChartData:
+def _stage_path_series(points: tuple[StagePathPoint, ...]) -> fch.LineChartData:
     color = "#061827"
     return fch.LineChartData(
-        data=f"Etapa {segment.stage_number} {segment.orientation}",
+        data="Etapas",
         points=[
             fch.LineChartDataPoint(
-                point.x,
-                point.y,
+                path_point.point.x,
+                path_point.point.y,
                 tooltip=fch.LineChartDataPointTooltip(
                     text=(
-                        f"Etapa {segment.stage_number}\n"
-                        f"x = {point.x:.5f}\n"
-                        f"y = {point.y:.5f}"
+                        f"Etapa {path_point.stage_number}\n"
+                        f"x = {path_point.point.x:.5f}\n"
+                        f"y = {path_point.point.y:.5f}"
                     )
                 ),
-                show_tooltip=(segment.orientation == "horizontal" and index == 1),
+                show_tooltip=path_point.stage_number is not None,
             )
-            for index, point in enumerate(segment.points)
+            for path_point in points
         ],
         color=color,
         stroke_width=2.3,
@@ -82,10 +82,12 @@ def _stage_segment_series(segment: StageSegment) -> fch.LineChartData:
     )
 
 
-def _characteristic_point_series(point: CharacteristicPoint) -> fch.LineChartData:
+def _characteristic_points_series(
+    points: tuple[CharacteristicPoint, ...],
+) -> fch.LineChartData:
     color = GRAPHITE
     return fch.LineChartData(
-        data=f"Punto {point.label}",
+        data="Puntos característicos",
         points=[
             fch.LineChartDataPoint(
                 point.point.x,
@@ -99,6 +101,7 @@ def _characteristic_point_series(point: CharacteristicPoint) -> fch.LineChartDat
                 ),
                 show_tooltip=True,
             )
+            for point in points
         ],
         color=color,
         stroke_width=2.3,
@@ -146,19 +149,8 @@ def build_mccabe_chart(
         _series("LOZE", data.rectifying, "#087CA4", show_tooltips=False),
         _series("LOZA", data.stripping, "#D36C52", show_tooltips=False),
     ]
-    series.extend(
-        _stage_segment_series(segment)
-        for segment in data.stage_segments
-        if segment.orientation == "vertical"
-    )
-    series.extend(
-        _stage_segment_series(segment)
-        for segment in data.stage_segments
-        if segment.orientation == "horizontal"
-    )
-    series.extend(
-        _characteristic_point_series(point) for point in data.characteristic_points
-    )
+    series.append(_stage_path_series(data.stage_path))
+    series.append(_characteristic_points_series(data.characteristic_points))
     chart = fch.LineChart(
         data_series=series,
         min_x=0,

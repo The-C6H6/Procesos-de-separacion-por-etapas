@@ -65,6 +65,18 @@ def test_stage_tooltip_points_use_equilibrium_coordinates_once_per_stage(
             (step.equilibrium_x, step.equilibrium_y)
         )
 
+    assert len(data.stage_path) == 1 + 2 * mccabe_result.net
+    assert data.stage_path[0].stage_number is None
+    equilibrium_path_points = tuple(
+        point for point in data.stage_path if point.stage_number is not None
+    )
+    assert len(equilibrium_path_points) == mccabe_result.net
+    for projected, step in zip(equilibrium_path_points, mccabe_result.stages):
+        assert projected.stage_number == step.stage_number
+        assert (projected.point.x, projected.point.y) == pytest.approx(
+            (step.equilibrium_x, step.equilibrium_y)
+        )
+
 
 def test_characteristic_points_use_bottoms_feed_and_distillate_compositions(
     mccabe_result,

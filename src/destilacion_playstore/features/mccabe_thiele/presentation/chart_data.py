@@ -24,6 +24,12 @@ class StagePoint:
 
 
 @dataclass(frozen=True, slots=True)
+class StagePathPoint:
+    stage_number: int | None
+    point: XYPoint
+
+
+@dataclass(frozen=True, slots=True)
 class CharacteristicPoint:
     label: str
     x_name: str
@@ -41,6 +47,7 @@ class McCabeChartData:
     stripping: tuple[XYPoint, ...]
     stage_segments: tuple[StageSegment, ...]
     stage_points: tuple[StagePoint, ...]
+    stage_path: tuple[StagePathPoint, ...]
     characteristic_points: tuple[CharacteristicPoint, ...]
     liquid_temperature: tuple[XYPoint, ...]
     vapor_temperature: tuple[XYPoint, ...]
@@ -55,6 +62,12 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
         ),
     )
     stages: list[StageSegment] = []
+    stage_path = [
+        StagePathPoint(
+            None,
+            XYPoint(result.stages[0].start_x, result.stages[0].start_y),
+        )
+    ]
     for step in result.stages:
         stages.extend(
             (
@@ -75,6 +88,18 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
                         XYPoint(step.equilibrium_x, step.equilibrium_y),
                         XYPoint(step.equilibrium_x, step.operating_y),
                     ),
+                ),
+            )
+        )
+        stage_path.extend(
+            (
+                StagePathPoint(
+                    step.stage_number,
+                    XYPoint(step.equilibrium_x, step.equilibrium_y),
+                ),
+                StagePathPoint(
+                    None,
+                    XYPoint(step.equilibrium_x, step.operating_y),
                 ),
             )
         )
@@ -106,6 +131,7 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
             )
             for step in result.stages
         ),
+        stage_path=tuple(stage_path),
         characteristic_points=(
             CharacteristicPoint(
                 "Fondos",
