@@ -11,11 +11,13 @@ DENSE_COMPOSITIONS = tuple(index / 100 for index in range(101))
 
 _ALIASES = {
     "1-propanol": "1-propanol",
+    "2-propanol": "2-propanol",
     "water": "water",
     "agua": "water",
 }
 _DENSE_PAIRS = {
     frozenset(("1-propanol", "water")),
+    frozenset(("2-propanol", "water")),
 }
 
 

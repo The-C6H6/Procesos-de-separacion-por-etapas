@@ -54,6 +54,30 @@ def test_propanol_water_uses_one_hundred_and_one_compositions(
     )
 
 
+def test_two_propanol_water_uses_one_hundred_and_one_compositions(
+    ready_nonideal_inputs,
+) -> None:
+    inputs = dict(ready_nonideal_inputs)
+    inputs["component_a"] = replace(
+        inputs["component_a"],
+        slug="2_propanol",
+        name_es="2-propanol",
+        name_en="2-propanol",
+    )
+    inputs["component_b"] = replace(
+        inputs["component_b"],
+        slug="water",
+        name_es="agua",
+        name_en="water",
+    )
+
+    result = solve_nonideal_equilibrium(**inputs)
+
+    assert tuple(point.x_a for point in result.points) == pytest.approx(
+        tuple(index / 100 for index in range(101))
+    )
+
+
 def test_ethanol_hexane_uses_default_compositions(ready_nonideal_inputs) -> None:
     inputs = dict(ready_nonideal_inputs)
     inputs["component_a"] = replace(

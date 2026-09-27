@@ -72,11 +72,11 @@
   `x_A` and vapor points by `y_A`. Flet and PDF sort in memory; Excel uses
   hidden, formula-based helper ranges. The structured result and visible table
   order remain unchanged.
-- Nonideal 1-propanol--water alone uses 101 compositions from `x_A=0.00`
-  through `1.00`. Its Flet charts disable curved lines; Flet and PDF tables
-  show only tenths, while PDF charts and Excel retain all 101 points. Excel's
-  T-x-y chart includes hidden helper ranges by setting `visible_cells_only`
-  to false.
+- Nonideal 1-propanol--water and 2-propanol--water use 101 compositions from
+  `x_A=0.00` through `1.00`. Their Flet charts disable curved lines; Flet and
+  PDF tables show only tenths, while PDF charts and Excel retain all 101
+  points. Excel's T-x-y chart includes hidden helper ranges by setting
+  `visible_cells_only` to false.
 - Phase 4 covers a complete McCabe--Thiele module with selectable ideal or
   nonideal equilibrium, a shared geometric solver, auditable stage records,
   mobile UI, vector PDF, hybrid native Excel, and native sharing. Its approved
