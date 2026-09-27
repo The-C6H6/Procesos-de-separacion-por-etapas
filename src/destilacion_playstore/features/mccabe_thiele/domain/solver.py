@@ -4,6 +4,8 @@ from scipy.optimize import brentq
 
 from destilacion_playstore.core.exceptions import (
     AzeotropicBarrierError,
+    InvalidInternalFlowError,
+    NoPhysicalSeparationError,
     RootNotBracketedError,
     StageLimitError,
 )
@@ -22,13 +24,18 @@ from .models import (
     OperatingLines,
     StageStep,
 )
+from .minimum_reflux import (
+    calculate_internal_flows,
+    calculate_minimum_reflux,
+    evaluate_operating_geometry,
+)
 from .operating_lines import (
     build_feed_line,
     build_operating_lines,
-    calculate_minimum_reflux,
     resolve_operating_reflux,
 )
 from .validation import validate_inputs
+from .tolerances import FLOW_TOL_KMOL_H
 
 GENERAL_TOL = 1e-6
 MAX_STAGES = 500
@@ -65,10 +72,6 @@ def step_stages(
     *,
     max_stages: int = MAX_STAGES,
 ) -> tuple[StageStep, ...]:
-    if model.crosses_diagonal(inputs.bottoms_x_a, inputs.distillate_x_a):
-        raise AzeotropicBarrierError(
-            "Un azeótropo bloquea la separación solicitada"
-        )
     current_x = inputs.distillate_x_a
     current_y = inputs.distillate_x_a
     steps: list[StageStep] = []
@@ -154,10 +157,48 @@ def solve_mccabe_thiele(
         thermophysical_a,
         thermophysical_b,
     )
+    if model.crosses_diagonal(inputs.bottoms_x_a, inputs.distillate_x_a):
+        raise AzeotropicBarrierError(
+            "Un azeótropo bloquea la separación solicitada"
+        )
     feed_line = build_feed_line(feed.q, inputs.feed_z_a)
-    minimum = calculate_minimum_reflux(model, inputs, feed_line)
-    reflux = resolve_operating_reflux(inputs, minimum)
-    lines = build_operating_lines(inputs, feed.q, reflux)
+    minimum = calculate_minimum_reflux(
+        model,
+        inputs,
+        feed_line,
+        distillate_flow_kmol_h=distillate,
+        q=feed.q,
+    )
+    operating = resolve_operating_reflux(inputs, minimum)
+    flows = calculate_internal_flows(
+        feed_flow_kmol_h=inputs.feed_flow_kmol_h,
+        distillate_flow_kmol_h=distillate,
+        q=feed.q,
+        reflux=operating.r_operating,
+    )
+    if any(
+        value <= FLOW_TOL_KMOL_H
+        for value in (
+            flows.liquid_rectifying_kmol_h,
+            flows.vapor_rectifying_kmol_h,
+            flows.liquid_stripping_kmol_h,
+            flows.vapor_stripping_kmol_h,
+        )
+    ):
+        raise InvalidInternalFlowError(
+            "Rop produce uno o más flujos internos no positivos"
+        )
+    geometry = evaluate_operating_geometry(
+        model,
+        inputs,
+        feed_line,
+        operating.r_operating,
+    )
+    if not geometry.is_feasible:
+        raise NoPhysicalSeparationError(
+            "Rop no produce una geometría operativa físicamente factible"
+        )
+    lines = build_operating_lines(inputs, feed.q, operating)
     stages = step_stages(model, inputs, lines)
     return McCabeThieleResult(
         inputs=inputs,
@@ -174,7 +215,9 @@ def solve_mccabe_thiele(
         distillate_flow_kmol_h=distillate,
         bottoms_flow_kmol_h=bottoms,
         feed_condition=feed,
-        reflux=reflux,
+        minimum_reflux=minimum,
+        operating_reflux=operating,
+        internal_flows_at_operating_reflux=flows,
         operating_lines=lines,
         stages=stages,
     )

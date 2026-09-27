@@ -166,7 +166,7 @@ def export_pdf(result: McCabeThieleResult, procedure: str) -> bytes:
         pdf.multi_cell(0, 5, _latin1(
             f"Sistema: {result.component_a.name_es} (A) + {result.component_b.name_es} (B)\n"
             f"Modelo: {result.inputs.equilibrium_kind.value}; P={result.inputs.pressure_kpa:.4f} kPa\n"
-            f"Rmin={result.reflux.r_min:.5f}; Rop={result.reflux.r_operating:.5f}; q={result.feed_condition.q:.5f}\n"
+            f"Rmin={result.minimum_reflux.r_min_effective:.5f}; Rop={result.operating_reflux.r_operating:.5f}; q={result.feed_condition.q:.5f}\n"
             f"NET={result.net}; NPT={result.npt}; Plato de alimentacion={result.feed_stage}\n"
             f"D={result.distillate_flow_kmol_h:.4f} kmol/h; W={result.bottoms_flow_kmol_h:.4f} kmol/h"
         ), new_x="LMARGIN", new_y="NEXT")

@@ -71,7 +71,7 @@ Se construye con la composición $z_F={result.inputs.feed_z_a:.5f}$ y el valor d
 
 ## Reflujo mínimo
 
-$R_{{min}}={result.reflux.r_min:.6f}$; $R_{{op}}={result.reflux.r_operating:.6f}$.
+$R_{{min}}={result.minimum_reflux.r_min_effective:.6f}$; $R_{{op}}={result.operating_reflux.r_operating:.6f}$.
 
 ## Líneas operativas
 
@@ -99,7 +99,7 @@ def build_pdf_procedure(result: McCabeThieleResult) -> str:
             "Estado termico y linea de alimentacion",
             f"Estado={result.feed_condition.thermal_state.value}; q={result.feed_condition.q:.6f}.",
             "Reflujo minimo y lineas operativas",
-            f"Rmin={result.reflux.r_min:.6f}; Rop={result.reflux.r_operating:.6f}.",
+            f"Rmin={result.minimum_reflux.r_min_effective:.6f}; Rop={result.operating_reflux.r_operating:.6f}.",
             "Escalonamiento y convencion de etapas",
             f"NET={result.net}; NPT=NET - 1={result.npt}; plato de alimentacion={result.feed_stage}; el rehervidor no es un plato fisico.",
         )

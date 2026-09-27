@@ -54,6 +54,14 @@ class InsufficientRefluxError(CalculationError):
     """Raised when operating reflux cannot produce finite stages."""
 
 
+class InvalidInternalFlowError(CalculationError):
+    """Raised when operating reflux produces a nonpositive internal flow."""
+
+
+class NoPhysicalSeparationError(CalculationError):
+    """Raised when no finite reflux yields feasible operating geometry."""
+
+
 class StageLimitError(ConvergenceError):
     """Raised when stage stepping stalls or reaches its safety limit."""
 

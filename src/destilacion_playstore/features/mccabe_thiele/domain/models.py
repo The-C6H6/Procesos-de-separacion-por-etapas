@@ -19,6 +19,44 @@ class RefluxMode(StrEnum):
     MULTIPLE = "multiple"
 
 
+class MinimumRefluxCandidateKind(StrEnum):
+    FEED_PINCH = "feed_pinch"
+    RECTIFYING_TANGENCY = "rectifying_tangency"
+    STRIPPING_TANGENCY = "stripping_tangency"
+
+
+class MinimumRefluxCandidateStatus(StrEnum):
+    DISCOVERED = "discovered"
+    APPLICABLE = "applicable"
+    REJECTED = "rejected"
+
+
+class MinimumRefluxConstraint(StrEnum):
+    FEED_PINCH = "feed_pinch"
+    RECTIFYING_TANGENCY = "rectifying_tangency"
+    STRIPPING_TANGENCY = "stripping_tangency"
+    INTERNAL_RECTIFYING_LIQUID_FLOW = "internal_rectifying_liquid_flow"
+    INTERNAL_RECTIFYING_VAPOR_FLOW = "internal_rectifying_vapor_flow"
+    INTERNAL_STRIPPING_LIQUID_FLOW = "internal_stripping_liquid_flow"
+    INTERNAL_STRIPPING_VAPOR_FLOW = "internal_stripping_vapor_flow"
+    GLOBAL_OPERATING_GEOMETRY = "global_operating_geometry"
+
+
+class CandidateRejectionReason(StrEnum):
+    NONFINITE_VALUE = "nonfinite_value"
+    COORDINATE_OUT_OF_DOMAIN = "coordinate_out_of_domain"
+    NEGATIVE_REFLUX = "negative_reflux"
+    NEGATIVE_RECTIFYING_LIQUID_FLOW = "negative_rectifying_liquid_flow"
+    NEGATIVE_RECTIFYING_VAPOR_FLOW = "negative_rectifying_vapor_flow"
+    NEGATIVE_STRIPPING_LIQUID_FLOW = "negative_stripping_liquid_flow"
+    NEGATIVE_STRIPPING_VAPOR_FLOW = "negative_stripping_vapor_flow"
+    INVALID_FEED_INTERSECTION = "invalid_feed_intersection"
+    INVALID_RECTIFYING_GEOMETRY = "invalid_rectifying_geometry"
+    INVALID_STRIPPING_GEOMETRY = "invalid_stripping_geometry"
+    WRONG_SECTION = "wrong_section"
+    AZEOTROPIC_BARRIER = "azeotropic_barrier"
+
+
 class ThermalState(StrEnum):
     SUBCOOLED_LIQUID = "subcooled_liquid"
     SATURATED_LIQUID = "saturated_liquid"
@@ -93,11 +131,66 @@ class FeedLine:
 
 
 @dataclass(frozen=True, slots=True)
-class RefluxResult:
-    pinch_x: float
-    pinch_y: float
+class MinimumRefluxCandidate:
+    kind: MinimumRefluxCandidateKind
+    section: str
+    r_value: float
+    x: float | None
+    y: float | None
+    status: MinimumRefluxCandidateStatus
+    rejection_reason: CandidateRejectionReason | None = None
+
+    def __post_init__(self) -> None:
+        has_reason = self.rejection_reason is not None
+        if self.status is MinimumRefluxCandidateStatus.REJECTED:
+            if not has_reason:
+                raise ValueError("A rejected candidate requires a rejection reason")
+        elif has_reason:
+            raise ValueError("Only a rejected candidate may have a rejection reason")
+
+
+@dataclass(frozen=True, slots=True)
+class InternalFlows:
+    liquid_rectifying_kmol_h: float
+    vapor_rectifying_kmol_h: float
+    liquid_stripping_kmol_h: float
+    vapor_stripping_kmol_h: float
+
+
+@dataclass(frozen=True, slots=True)
+class RefluxFlowLimits:
+    r_liquid_rectifying: float
+    r_vapor_rectifying: float
+    r_liquid_stripping: float
+    r_vapor_stripping: float
+    r_min_flow: float
+    controlling_constraint: MinimumRefluxConstraint
+
+
+@dataclass(frozen=True, slots=True)
+class OperatingGeometryAssessment:
+    is_feasible: bool
+    feed_intersection_x: float | None
+    feed_intersection_y: float | None
+    minimum_rectifying_margin: float | None
+    minimum_stripping_margin: float | None
+    failure_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class MinimumRefluxResult:
+    candidates: tuple[MinimumRefluxCandidate, ...]
+    r_min_pinch: float | None
+    r_min_tangency: float | None
+    r_min_flow: float
+    r_min_effective: float
+    controlling_constraint: MinimumRefluxConstraint
     minimum_line: OperatingLine
-    r_min: float
+    flow_limits: RefluxFlowLimits
+
+
+@dataclass(frozen=True, slots=True)
+class OperatingRefluxResult:
     r_operating: float
 
 
@@ -142,7 +235,9 @@ class McCabeThieleResult:
     distillate_flow_kmol_h: float
     bottoms_flow_kmol_h: float
     feed_condition: FeedCondition
-    reflux: RefluxResult
+    minimum_reflux: MinimumRefluxResult
+    operating_reflux: OperatingRefluxResult
+    internal_flows_at_operating_reflux: InternalFlows
     operating_lines: OperatingLines
     stages: tuple[StageStep, ...]
     warnings: tuple[str, ...] = ()

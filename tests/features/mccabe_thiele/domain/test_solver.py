@@ -1,20 +1,32 @@
 from dataclasses import replace
 import math
+from types import SimpleNamespace
 
 import pytest
 
 from destilacion_playstore.core.exceptions import (
     AzeotropicBarrierError,
+    InvalidInternalFlowError,
+    NoPhysicalSeparationError,
     StageLimitError,
 )
 from destilacion_playstore.features.mccabe_thiele.domain.models import (
     EquilibriumKind,
+    InternalFlows,
     McCabeInputs,
+    MinimumRefluxConstraint,
+    MinimumRefluxResult,
     OperatingLine,
     OperatingLines,
+    OperatingRefluxResult,
+    RefluxFlowLimits,
     RefluxMode,
 )
-from destilacion_playstore.features.mccabe_thiele.domain.solver import step_stages
+from destilacion_playstore.features.mccabe_thiele.domain import solver
+from destilacion_playstore.features.mccabe_thiele.domain.solver import (
+    solve_mccabe_thiele,
+    step_stages,
+)
 
 
 class SmoothEquilibrium:
@@ -98,16 +110,6 @@ def test_net_npt_convention_follows_reboiler(inputs, lines) -> None:
     assert sum(step.is_reboiler for step in steps) == 1
 
 
-def test_azeotropic_barrier_is_rejected(inputs, lines) -> None:
-    class Azeotropic(SmoothEquilibrium):
-        @staticmethod
-        def crosses_diagonal(lower_x: float, upper_x: float) -> bool:
-            return lower_x < 0.4 < upper_x
-
-    with pytest.raises(AzeotropicBarrierError):
-        step_stages(Azeotropic(), inputs, lines)
-
-
 def test_nonfinite_equilibrium_is_rejected(inputs, lines) -> None:
     class Nonfinite(SmoothEquilibrium):
         @staticmethod
@@ -148,3 +150,154 @@ def test_final_stage_is_counted_once_when_landing_on_xw(inputs, lines) -> None:
 
     assert sum(step.is_final for step in steps) == 1
     assert steps[-1].stage_number == len(steps)
+
+
+def _minimum_result() -> MinimumRefluxResult:
+    return MinimumRefluxResult(
+        candidates=(),
+        r_min_pinch=1.0,
+        r_min_tangency=None,
+        r_min_flow=0.0,
+        r_min_effective=1.0,
+        controlling_constraint=MinimumRefluxConstraint.FEED_PINCH,
+        minimum_line=OperatingLine("Rmin", 0.5, 0.45),
+        flow_limits=RefluxFlowLimits(
+            0.0,
+            -1.0,
+            -0.5,
+            0.0,
+            0.0,
+            MinimumRefluxConstraint.INTERNAL_RECTIFYING_LIQUID_FLOW,
+        ),
+    )
+
+
+def _solve_with_patched_dependencies(
+    monkeypatch,
+    inputs,
+    model,
+    *,
+    flows=InternalFlows(75.0, 125.0, 125.0, 75.0),
+    geometry_feasible=True,
+):
+    minimum = _minimum_result()
+    operating = OperatingRefluxResult(1.5)
+    operating_lines = SimpleNamespace()
+    stages = (SimpleNamespace(is_feed_stage=True, is_reboiler=True),)
+    monkeypatch.setattr(solver, "validate_inputs", lambda value: None)
+    monkeypatch.setattr(solver, "solve_material_balance", lambda value: (50.0, 50.0))
+    monkeypatch.setattr(
+        solver,
+        "calculate_feed_condition",
+        lambda *args: SimpleNamespace(q=0.5),
+    )
+    monkeypatch.setattr(solver, "calculate_minimum_reflux", lambda *args, **kwargs: minimum)
+    monkeypatch.setattr(solver, "resolve_operating_reflux", lambda *args: operating)
+    monkeypatch.setattr(
+        solver,
+        "calculate_internal_flows",
+        lambda **kwargs: flows,
+    )
+    monkeypatch.setattr(
+        solver,
+        "evaluate_operating_geometry",
+        lambda *args: SimpleNamespace(is_feasible=geometry_feasible),
+    )
+    monkeypatch.setattr(solver, "build_operating_lines", lambda *args: operating_lines)
+    monkeypatch.setattr(solver, "step_stages", lambda *args: stages)
+    result = solve_mccabe_thiele(
+        inputs=inputs,
+        model=model,
+        selected_component_1=None,
+        selected_component_2=None,
+        antoine_a=None,
+        antoine_b=None,
+        thermophysical_a=None,
+        thermophysical_b=None,
+    )
+    return result, minimum, operating
+
+
+def test_solver_rejects_azeotrope_before_minimum_reflux(monkeypatch, inputs) -> None:
+    model = SimpleNamespace(
+        crosses_diagonal=lambda lower, upper: True,
+        profile=(),
+        component_a=None,
+        component_b=None,
+    )
+    monkeypatch.setattr(solver, "validate_inputs", lambda value: None)
+    monkeypatch.setattr(solver, "solve_material_balance", lambda value: (50.0, 50.0))
+    monkeypatch.setattr(
+        solver,
+        "calculate_feed_condition",
+        lambda *args: SimpleNamespace(q=0.5),
+    )
+    monkeypatch.setattr(
+        solver,
+        "calculate_minimum_reflux",
+        lambda *args, **kwargs: pytest.fail("minimum reflux ran before azeotrope check"),
+    )
+
+    with pytest.raises(AzeotropicBarrierError):
+        solve_mccabe_thiele(
+            inputs=inputs,
+            model=model,
+            selected_component_1=None,
+            selected_component_2=None,
+            antoine_a=None,
+            antoine_b=None,
+            thermophysical_a=None,
+            thermophysical_b=None,
+        )
+
+
+def test_solver_stores_separated_reflux_and_flows(monkeypatch, inputs) -> None:
+    model = SimpleNamespace(
+        crosses_diagonal=lambda lower, upper: False,
+        profile=(),
+        component_a=None,
+        component_b=None,
+    )
+    result, minimum, operating = _solve_with_patched_dependencies(
+        monkeypatch, inputs, model
+    )
+
+    assert result.minimum_reflux is minimum
+    assert result.operating_reflux is operating
+    assert result.internal_flows_at_operating_reflux == InternalFlows(
+        75.0, 125.0, 125.0, 75.0
+    )
+
+
+def test_solver_rejects_nonpositive_operating_flow(monkeypatch, inputs) -> None:
+    model = SimpleNamespace(
+        crosses_diagonal=lambda lower, upper: False,
+        profile=(),
+        component_a=None,
+        component_b=None,
+    )
+    with pytest.raises(InvalidInternalFlowError):
+        _solve_with_patched_dependencies(
+            monkeypatch,
+            inputs,
+            model,
+            flows=InternalFlows(75.0, 125.0, 125.0, 0.0),
+        )
+
+
+def test_solver_rejects_infeasible_geometry_at_operating_reflux(
+    monkeypatch, inputs
+) -> None:
+    model = SimpleNamespace(
+        crosses_diagonal=lambda lower, upper: False,
+        profile=(),
+        component_a=None,
+        component_b=None,
+    )
+    with pytest.raises(NoPhysicalSeparationError):
+        _solve_with_patched_dependencies(
+            monkeypatch,
+            inputs,
+            model,
+            geometry_feasible=False,
+        )

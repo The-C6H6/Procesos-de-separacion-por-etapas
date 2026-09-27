@@ -35,7 +35,7 @@ def _write_inputs(sheet, result: McCabeThieleResult) -> None:
         "A15": "W [kmol/h]", "B15": "=B6-B14", "A16": "HLF [kJ/kmol]", "B16": result.feed_condition.hlf_kj_kmol,
         "A17": "HVF [kJ/kmol]", "B17": result.feed_condition.hvf_kj_kmol, "A18": "HF [kJ/kmol]", "B18": result.feed_condition.hf_kj_kmol,
         "A19": "Fraccion vapor flash", "B19": result.feed_condition.flash.vapor_fraction if result.feed_condition.flash else None,
-        "A20": "q [-]", "B20": "=(B17-B18)/(B17-B16)", "A21": "Rmin [-]", "B21": result.reflux.r_min,
+        "A20": "q [-]", "B20": "=(B17-B18)/(B17-B16)", "A21": "Rmin [-]", "B21": result.minimum_reflux.r_min_effective,
         "A22": "Reflujo ingresado", "B22": result.inputs.reflux_value, "A23": "Rop [-]", "B23": mode_formula,
         "A25": "Pendiente LOZE", "B25": "=B23/(B23+1)", "A26": "Intercepto LOZE", "B26": "=B9/(B23+1)",
         "A27": "Interseccion x", "B27": result.operating_lines.intersection_x, "A28": "Interseccion y", "B28": "=B25*B27+B26",

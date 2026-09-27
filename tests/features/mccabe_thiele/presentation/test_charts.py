@@ -126,7 +126,7 @@ def test_minimum_reflux_intercept_shows_controlled_tooltip(mccabe_result) -> Non
 
     assert panel.visible is True
     assert panel.content.value == (
-        f"b Rmin = {mccabe_result.reflux.minimum_line.intercept:.5f}"
+        f"b Rmin = {mccabe_result.minimum_reflux.minimum_line.intercept:.5f}"
     )
 
 

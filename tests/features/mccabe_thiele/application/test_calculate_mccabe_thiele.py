@@ -97,6 +97,63 @@ def test_nonideal_execution_uses_oriented_van_laar_pair(use_case) -> None:
     assert result.net > 0
 
 
+def test_two_propanol_water_uses_physical_effective_minimum_reflux(
+    use_case,
+) -> None:
+    inputs = McCabeInputs(
+        "2-propanol",
+        "water",
+        EquilibriumKind.NONIDEAL,
+        101.325,
+        100.0,
+        0.4,
+        90.0,
+        0.6,
+        0.1,
+        RefluxMode.MULTIPLE,
+        1.5,
+    )
+
+    result = use_case.execute(inputs)
+
+    assert result.feed_condition.q == pytest.approx(-0.0043457066, abs=1e-8)
+    rejected_feed_pinch = next(
+        candidate
+        for candidate in result.minimum_reflux.candidates
+        if candidate.kind.value == "feed_pinch"
+        and candidate.status.value == "rejected"
+    )
+    assert rejected_feed_pinch.x == pytest.approx(0.0425149340, abs=1e-8)
+    assert rejected_feed_pinch.y == pytest.approx(0.3984531967, abs=1e-8)
+    assert rejected_feed_pinch.r_value == pytest.approx(0.5662409030, abs=1e-8)
+    assert rejected_feed_pinch.rejection_reason.value == (
+        "negative_stripping_vapor_flow"
+    )
+    assert result.minimum_reflux.r_min_flow == pytest.approx(
+        0.6739095111,
+        abs=1e-8,
+    )
+    assert result.minimum_reflux.flow_limits.controlling_constraint.value == (
+        "internal_stripping_vapor_flow"
+    )
+    assert (
+        result.minimum_reflux.r_min_effective
+        >= result.minimum_reflux.r_min_flow
+    )
+    assert result.operating_reflux.r_operating == pytest.approx(
+        1.5 * result.minimum_reflux.r_min_effective,
+    )
+    assert all(
+        flow > 0.0
+        for flow in (
+            result.internal_flows_at_operating_reflux.liquid_rectifying_kmol_h,
+            result.internal_flows_at_operating_reflux.vapor_rectifying_kmol_h,
+            result.internal_flows_at_operating_reflux.liquid_stripping_kmol_h,
+            result.internal_flows_at_operating_reflux.vapor_stripping_kmol_h,
+        )
+    )
+
+
 def test_direct_request_with_incomplete_properties_is_controlled(use_case) -> None:
     invalid = replace(make_inputs(), component_1="ethane")
 

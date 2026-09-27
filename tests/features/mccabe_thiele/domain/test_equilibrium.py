@@ -5,6 +5,7 @@ from destilacion_playstore.domain.thermodynamics.antoine import saturation_press
 from destilacion_playstore.features.mccabe_thiele.domain.equilibrium import (
     IdealEquilibriumModel,
     NonidealEquilibriumModel,
+    _EquilibriumBase,
     order_components_by_boiling_point,
 )
 from destilacion_playstore.infrastructure.database.component_repository import (
@@ -123,3 +124,31 @@ def test_order_uses_boiling_temperature_at_operating_pressure() -> None:
 
     assert ordered[0][0] is second
     assert ordered[1][0] is first
+
+
+@pytest.mark.parametrize("azeotrope", [0.1, 0.9])
+def test_nontrivial_azeotrope_at_product_endpoint_blocks(azeotrope) -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + (x_a - azeotrope) * 0.1
+
+    assert _EquilibriumBase.crosses_diagonal(Synthetic(), 0.1, 0.9)
+
+
+def test_pure_component_endpoint_equalities_do_not_block() -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + x_a * (1.0 - x_a) * 0.1
+
+    assert not _EquilibriumBase.crosses_diagonal(Synthetic(), 0.0, 1.0)
+
+
+def test_diagonal_crossing_outside_product_interval_does_not_block() -> None:
+    class Synthetic:
+        @staticmethod
+        def equilibrium_y(x_a: float) -> float:
+            return x_a + (x_a - 0.05) * 0.1
+
+    assert not _EquilibriumBase.crosses_diagonal(Synthetic(), 0.1, 0.9)

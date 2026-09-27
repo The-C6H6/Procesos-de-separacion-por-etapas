@@ -26,6 +26,7 @@ from destilacion_playstore.features.nonideal.domain.van_laar import (
 )
 
 from .models import McCabeEquilibriumPoint
+from .tolerances import COORDINATE_TOL, DIAGONAL_TOL
 
 
 @runtime_checkable
@@ -113,13 +114,29 @@ class _EquilibriumBase:
 
     def crosses_diagonal(self, lower_x: float, upper_x: float) -> bool:
         lower, upper = sorted((lower_x, upper_x))
-        values = [
-            self.equilibrium_y(lower + (upper - lower) * index / 200)
-            - (lower + (upper - lower) * index / 200)
-            for index in range(1, 200)
-        ]
-        return any(value == 0.0 for value in values) or any(
-            left * right < 0.0 for left, right in zip(values, values[1:])
+        coordinates = tuple(
+            lower + (upper - lower) * index / 200 for index in range(201)
+        )
+        values = tuple(
+            self.equilibrium_y(x_value) - x_value for x_value in coordinates
+        )
+        for x_value, value in zip(coordinates, values):
+            is_trivial_pure_endpoint = (
+                x_value <= COORDINATE_TOL
+                or x_value >= 1.0 - COORDINATE_TOL
+            )
+            if not is_trivial_pure_endpoint and abs(value) <= DIAGONAL_TOL:
+                return True
+        return any(
+            left_value * right_value < 0.0
+            for left_x, right_x, left_value, right_value in zip(
+                coordinates,
+                coordinates[1:],
+                values,
+                values[1:],
+            )
+            if right_x > COORDINATE_TOL
+            and left_x < 1.0 - COORDINATE_TOL
         )
 
 

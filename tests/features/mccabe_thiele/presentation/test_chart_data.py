@@ -18,7 +18,7 @@ def test_chart_data_contains_all_mccabe_series(mccabe_result) -> None:
 
 def test_minimum_reflux_line_reaches_y_axis_intercept(mccabe_result) -> None:
     data = build_chart_data(mccabe_result)
-    intercept = mccabe_result.reflux.minimum_line.intercept
+    intercept = mccabe_result.minimum_reflux.minimum_line.intercept
 
     assert data.minimum_reflux_intercept == pytest.approx(intercept)
     assert (data.minimum_reflux[0].x, data.minimum_reflux[0].y) == pytest.approx(

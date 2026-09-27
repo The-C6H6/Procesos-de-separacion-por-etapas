@@ -1,24 +1,19 @@
 import math
-from dataclasses import replace
-
-from scipy.optimize import brentq
 
 from destilacion_playstore.core.exceptions import (
     InsufficientRefluxError,
     RootNotBracketedError,
 )
 
-from .equilibrium import BinaryEquilibriumModel
 from .models import (
     McCabeInputs,
+    MinimumRefluxResult,
     OperatingLine,
     OperatingLines,
+    OperatingRefluxResult,
     RefluxMode,
-    RefluxResult,
 )
-
-GENERAL_TOL = 1e-6
-REFLUX_TOL = 1e-6
+from .tolerances import GENERAL_TOL, REFLUX_TOL
 
 
 def build_feed_line(q: float, z_f: float) -> OperatingLine:
@@ -31,97 +26,36 @@ def build_feed_line(q: float, z_f: float) -> OperatingLine:
     )
 
 
-def _physical_roots(
-    model: BinaryEquilibriumModel,
-    line: OperatingLine,
-    lower: float,
-    upper: float,
-) -> tuple[float, ...]:
-    if line.vertical_x is not None:
-        return (line.vertical_x,) if lower <= line.vertical_x <= upper else ()
-
-    def residual(x_value: float) -> float:
-        return model.equilibrium_y(x_value) - line.y(x_value)
-
-    roots: list[float] = []
-    grid = tuple(lower + (upper - lower) * index / 1000 for index in range(1001))
-    previous_x = grid[0]
-    previous_value = residual(previous_x)
-    for current_x in grid[1:]:
-        current_value = residual(current_x)
-        if abs(previous_value) <= GENERAL_TOL:
-            roots.append(previous_x)
-        elif previous_value * current_value < 0.0:
-            roots.append(brentq(residual, previous_x, current_x))
-        previous_x = current_x
-        previous_value = current_value
-    if abs(previous_value) <= GENERAL_TOL:
-        roots.append(upper)
-    return tuple(dict.fromkeys(round(root, 12) for root in roots))
-
-
-def calculate_minimum_reflux(
-    model: BinaryEquilibriumModel,
-    inputs: McCabeInputs,
-    feed_line: OperatingLine,
-) -> RefluxResult:
-    roots = _physical_roots(
-        model,
-        feed_line,
-        inputs.bottoms_x_a,
-        inputs.distillate_x_a,
-    )
-    if not roots:
-        raise RootNotBracketedError(
-            "La línea de alimentación no tiene un pinch físico"
-        )
-    pinch_x = min(roots, key=lambda value: abs(value - inputs.feed_z_a))
-    pinch_y = model.equilibrium_y(pinch_x)
-    denominator = pinch_x - inputs.distillate_x_a
-    if abs(denominator) <= GENERAL_TOL:
-        raise RootNotBracketedError("El pinch coincide con la composición de destilado")
-    slope = (pinch_y - inputs.distillate_x_a) / denominator
-    intercept = inputs.distillate_x_a * (1.0 - slope)
-    if intercept <= GENERAL_TOL:
-        raise RootNotBracketedError("La recta de reflujo mínimo no es física")
-    r_min = inputs.distillate_x_a / intercept - 1.0
-    if not math.isfinite(r_min) or r_min < -GENERAL_TOL:
-        raise RootNotBracketedError("La relación de reflujo mínimo no es física")
-    return RefluxResult(
-        pinch_x=pinch_x,
-        pinch_y=pinch_y,
-        minimum_line=OperatingLine("Rmin", slope, intercept),
-        r_min=max(0.0, r_min),
-        r_operating=math.nan,
-    )
-
-
 def resolve_operating_reflux(
     inputs: McCabeInputs,
-    minimum: RefluxResult,
-) -> RefluxResult:
+    minimum: MinimumRefluxResult,
+) -> OperatingRefluxResult:
     r_operating = (
-        inputs.reflux_value * minimum.r_min
+        inputs.reflux_value * minimum.r_min_effective
         if inputs.reflux_mode is RefluxMode.MULTIPLE
         else inputs.reflux_value
     )
-    if r_operating < minimum.r_min - REFLUX_TOL:
+    if not math.isfinite(r_operating):
+        raise InsufficientRefluxError("Rop debe ser un valor finito")
+    if r_operating < minimum.r_min_effective - REFLUX_TOL:
         raise InsufficientRefluxError(
             "Rop debe ser mayor que Rmin para que la columna pueda operar"
         )
-    if abs(r_operating - minimum.r_min) <= REFLUX_TOL:
+    if abs(r_operating - minimum.r_min_effective) <= REFLUX_TOL:
         raise InsufficientRefluxError(
             "Rop debe ser mayor que Rmin para obtener un número finito de etapas"
         )
-    return replace(minimum, r_operating=r_operating)
+    return OperatingRefluxResult(
+        r_operating=r_operating,
+    )
 
 
 def build_operating_lines(
     inputs: McCabeInputs,
     q: float,
-    reflux: RefluxResult,
+    operating: OperatingRefluxResult,
 ) -> OperatingLines:
-    r_operating = reflux.r_operating
+    r_operating = operating.r_operating
     rectifying = OperatingLine(
         "LOZE",
         r_operating / (r_operating + 1.0),

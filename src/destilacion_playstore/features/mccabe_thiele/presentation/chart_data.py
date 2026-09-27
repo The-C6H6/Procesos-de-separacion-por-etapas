@@ -55,7 +55,7 @@ class McCabeChartData:
 
 
 def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
-    minimum_reflux_intercept = result.reflux.minimum_line.intercept
+    minimum_reflux_intercept = result.minimum_reflux.minimum_line.intercept
     feed_points = (
         XYPoint(result.inputs.feed_z_a, result.inputs.feed_z_a),
         XYPoint(

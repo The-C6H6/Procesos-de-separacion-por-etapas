@@ -272,8 +272,8 @@ class McCabeThieleView:
             f"Estado: {THERMAL_STATE_LABELS[result.feed_condition.thermal_state.value]}"
         )
         self.summary_cards = (
-            _summary_card("Rmin", f"{result.reflux.r_min:.4f}"),
-            _summary_card("Rop", f"{result.reflux.r_operating:.4f}"),
+            _summary_card("Rmin", f"{result.minimum_reflux.r_min_effective:.4f}"),
+            _summary_card("Rop", f"{result.operating_reflux.r_operating:.4f}"),
             _summary_card("q", f"{result.feed_condition.q:.4f}"),
             _summary_card("NET", str(result.net)),
             _summary_card("NPT", str(result.npt)),
