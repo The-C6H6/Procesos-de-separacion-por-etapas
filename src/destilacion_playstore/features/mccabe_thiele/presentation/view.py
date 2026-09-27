@@ -306,7 +306,7 @@ class McCabeThieleView:
             rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(f"{point.x_a:.5f}")), ft.DataCell(ft.Text(f"{point.y_a:.5f}")), ft.DataCell(ft.Text(f"{point.temperature_c:.3f}"))]) for point in result.equilibrium_points],
         )
         self.stage_table = ft.DataTable(
-            width=1100,
+            expand=True,
             columns=[
                 ft.DataColumn(ft.Text(value))
                 for value in ("Etapa", "x equilibrio", "y equilibrio")
@@ -322,19 +322,9 @@ class McCabeThieleView:
                 for step in result.stages
             ],
         )
-        self.stage_scroll = ft.Row(
-            controls=[self.stage_table],
-            expand=True,
-            scroll=ft.Scrollbar(
-                thumb_visibility=True,
-                track_visibility=True,
-                interactive=True,
-                orientation=ft.ScrollbarOrientation.BOTTOM,
-            ),
-        )
         self.table_wrappers = (
             ft.Container(content=self.equilibrium_table, expand=True),
-            ft.Container(content=self.stage_scroll, expand=True),
+            ft.Container(content=self.stage_table, expand=True),
         )
         self.tab_view.controls = [
             ft.Column(controls=[self.summary], scroll=ft.ScrollMode.AUTO),

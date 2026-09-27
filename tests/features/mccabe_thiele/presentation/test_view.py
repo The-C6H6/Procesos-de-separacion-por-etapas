@@ -159,10 +159,10 @@ def test_result_tables_expand_to_the_available_width() -> None:
 
     assert view.equilibrium_table.expand is True
     assert all(wrapper.expand is True for wrapper in view.table_wrappers)
-    assert view.stage_table.width >= 1000
-    assert isinstance(view.stage_scroll.scroll, ft.Scrollbar)
-    assert view.stage_scroll.scroll.thumb_visibility is True
-    assert view.stage_scroll.scroll.orientation == ft.ScrollbarOrientation.BOTTOM
+    assert view.stage_table.expand is True
+    assert view.stage_table.width is None
+    assert view.table_wrappers[1].content is view.stage_table
+    assert not hasattr(view, "stage_scroll")
     connection.close()
 
 
