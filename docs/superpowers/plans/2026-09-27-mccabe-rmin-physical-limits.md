@@ -18,16 +18,19 @@
 - Discover roots over `[0,1]`; do not hardcode any component pair.
 - Keep rejected candidates for audit but exclude them from effective selection.
 - Treat flow limits as open operational boundaries and require `Rop > Rmin_effective`.
+- Prove global operating-line feasibility immediately above the selected limit and at `Rop`.
 - Write and run each regression in red before changing its production behavior.
 - Presentation and exporters consume the stored result and never select `Rmin` again.
+- Store `L`, `V`, `L_bar`, and `V_bar`, but do not add visual cards for them in this task.
 
 ## Review Focus
 
 - A candidate with a flow equal to zero must be attributed to the flow limit, not accepted as an ordinary geometric pinch; covered in Task 3.
-- A tangential root without a sign change must survive grid resolution and deduplication; covered in Task 2.
+- Close, tangential, and endpoint roots must survive adaptive refinement and one-sided derivatives; covered in Task 2.
 - Multiple constraints equal within `REFLUX_TOL` need deterministic attribution; covered in Task 3.
-- A diagonal crossing at an endpoint must not be mistaken for an interior azeotropic barrier; covered in Task 4.
+- A nontrivial azeotrope at `xW`/`xD` blocks while pure-component equalities at global `0`/`1` do not; covered in Task 4.
 - Direct `Rop` only slightly above `Rmin` must produce positive flows or fail before line construction; covered in Task 4.
+- An algebraic flow bound without globally feasible lines must raise `NoPhysicalSeparationError`; covered in Task 3.
 
 ---
 
@@ -41,7 +44,7 @@
 
 ### Modified domain files
 
-- `src/destilacion_playstore/core/exceptions.py`: controlled invalid-operating-flow exception.
+- `src/destilacion_playstore/core/exceptions.py`: controlled invalid-flow and physically infeasible-separation exceptions.
 - `src/destilacion_playstore/features/mccabe_thiele/domain/models.py`: audit enums and separated immutable result models.
 - `src/destilacion_playstore/features/mccabe_thiele/domain/operating_lines.py`: feed line, operating reflux, and operational line construction only.
 - `src/destilacion_playstore/features/mccabe_thiele/domain/equilibrium.py`: consume centralized diagonal tolerance if required; no thermodynamic equation changes.
@@ -89,6 +92,13 @@ def calculate_reflux_flow_limits(
     q: float,
 ) -> RefluxFlowLimits: ...
 
+def evaluate_operating_geometry(
+    model: BinaryEquilibriumModel,
+    inputs: McCabeInputs,
+    feed_line: OperatingLine,
+    reflux: float,
+) -> OperatingGeometryAssessment: ...
+
 def calculate_minimum_reflux(
     model: BinaryEquilibriumModel,
     inputs: McCabeInputs,
@@ -110,6 +120,36 @@ def build_operating_lines(
 
 ---
 
+### Task 0: Reproduce the real SQLite failure before production changes
+
+**Files:**
+- Modify: `tests/features/mccabe_thiele/application/test_calculate_mccabe_thiele.py`
+
+**Interfaces:**
+- Consumes: the current `CalculateMcCabeThiele` behavior and read-only SQLite repositories.
+- Produces: the principal failing regression that remains active through Tasks 1–4.
+
+- [ ] **Step 1: Write the desired real-system regression first**
+
+Create `test_two_propanol_water_uses_physical_effective_minimum_reflux` with
+the approved inputs. Assert successful execution, `q≈-0.0043457066`, the
+retained rejected feed candidate, and the independently known algebraic bound
+`r_min_flow≈0.6739095111` attributed to stripping vapor. Assert
+`r_min_effective >= r_min_flow`, `Rop≈1.5*r_min_effective`, feasible global
+geometry at `Rop`, and positive operating flows. Do not preselect the final
+controller or assert NET/feed stage yet.
+
+- [ ] **Step 2: Run it against current production and verify the original red**
+
+Run: `uv run pytest tests/features/mccabe_thiele/application/test_calculate_mccabe_thiele.py::test_two_propanol_water_uses_physical_effective_minimum_reflux -q`
+
+Expected: FAIL with the current controlled error `La línea de alimentación no tiene un pinch físico`, proving the regression predates production changes.
+
+- [ ] **Step 3: Keep the failing regression uncommitted until Task 4 turns it green**
+
+Do not weaken, skip, mark xfail, or temporarily assert the old exception. No
+production commit is allowed while the required regression remains red.
+
 ### Task 1: Central tolerances and auditable result models
 
 **Files:**
@@ -119,12 +159,12 @@ def build_operating_lines(
 - Test: `tests/features/mccabe_thiele/domain/test_models.py`
 
 **Interfaces:**
-- Produces: `MinimumRefluxCandidateKind`, `MinimumRefluxConstraint`, `CandidateRejectionReason`, `MinimumRefluxCandidate`, `InternalFlows`, `RefluxFlowLimits`, `MinimumRefluxResult`, `OperatingRefluxResult`, and `InvalidInternalFlowError`.
+- Produces: `MinimumRefluxCandidateKind`, `MinimumRefluxCandidateStatus`, `MinimumRefluxConstraint`, `CandidateRejectionReason`, `MinimumRefluxCandidate`, `InternalFlows`, `RefluxFlowLimits`, `OperatingGeometryAssessment`, `MinimumRefluxResult`, `OperatingRefluxResult`, `InvalidInternalFlowError`, and `NoPhysicalSeparationError`.
 - Consumes: no new production interfaces.
 
 - [ ] **Step 1: Write failing immutable-model tests**
 
-Add tests asserting that an accepted candidate has no rejection reason, a rejected candidate retains its reason, and minimum and operating reflux are distinct types. Keep the existing combined result contract temporarily so this commit remains suite-safe.
+Add tests asserting separate `discovered`, `applicable`, and `rejected` candidate states; only rejected candidates may carry a rejection reason. Assert minimum and operating reflux are distinct types. Keep the existing combined result contract temporarily.
 
 - [ ] **Step 2: Run the model tests and verify red**
 
@@ -144,12 +184,10 @@ Run: `uv run pytest tests/features/mccabe_thiele/domain/test_models.py -q`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Preserve the red integration regression**
 
-```bash
-git add src/destilacion_playstore/core/exceptions.py src/destilacion_playstore/features/mccabe_thiele/domain/models.py src/destilacion_playstore/features/mccabe_thiele/domain/tolerances.py tests/features/mccabe_thiele/domain/test_models.py
-git commit -m "refactor: separate McCabe reflux results"
-```
+Run the Task 0 test again. Expected: the same original failure. Do not commit
+yet; the domain correction is one atomic unit completed in Task 4.
 
 ### Task 2: Full-domain roots and geometric tangencies
 
@@ -163,7 +201,11 @@ git commit -m "refactor: separate McCabe reflux results"
 
 - [ ] **Step 1: Write failing feed-root tests**
 
-Add real-behavior stubs for: a root below `xW`, multiple nonmonotonic roots, an endpoint root, a tangential root without sign change, no root, and vertical LA at `q≈1`. Assert all roots are unique, ordered, and retain physical coordinates.
+Add real-behavior stubs for: a root below `xW`, multiple close nonmonotonic
+roots, roots near both global endpoints, a tangential root without sign change,
+no root, and vertical LA at `q≈1`. Assert all returned candidates are unique,
+ordered, retain coordinates, and have status `discovered` rather than an
+applicability boolean.
 
 - [ ] **Step 2: Run feed-root tests and verify red**
 
@@ -173,7 +215,11 @@ Expected: FAIL because discovery functions are missing.
 
 - [ ] **Step 3: Implement full-domain feed-root discovery**
 
-Sample `[0,1]`, refine sign brackets with `brentq`, refine stationary residual points with finite-difference derivative brackets and `brentq`, validate the original residual, and deduplicate with `COORDINATE_TOL`. Preserve the vertical-LA branch.
+Adaptively subdivide `[0,1]` using residual, derivative, and curvature signals;
+refine sign brackets with `brentq`; use centered derivatives internally and
+second-order one-sided derivatives near endpoints; validate stationary roots
+against the original residual; deduplicate with `COORDINATE_TOL`; preserve the
+vertical-LA branch.
 
 - [ ] **Step 4: Run feed-root tests and verify green**
 
@@ -193,7 +239,9 @@ Expected: FAIL because tangency discovery is missing.
 
 - [ ] **Step 7: Implement rectifying and stripping tangency discovery**
 
-Use the chord/derivative equations from the spec, centered differences, bracketed `brentq`, finite checks, and residual validation. Do not select a controller in these functions.
+Use the chord/derivative equations from the spec, adaptive refinement,
+centered/one-sided differences, bracketed `brentq`, finite checks, and residual
+validation. Do not validate applicability or select a controller here.
 
 - [ ] **Step 8: Run the complete discovery tests**
 
@@ -201,12 +249,10 @@ Run: `uv run pytest tests/features/mccabe_thiele/domain/test_minimum_reflux.py -
 
 Expected: discovery tests PASS; selector tests added later may remain absent, not skipped.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 9: Preserve the red integration regression**
 
-```bash
-git add src/destilacion_playstore/features/mccabe_thiele/domain/minimum_reflux.py tests/features/mccabe_thiele/domain/test_minimum_reflux.py
-git commit -m "feat: discover McCabe minimum reflux candidates"
-```
+Run the Task 0 regression again. Expected: it remains red because discovery is
+not yet wired into the solver. Do not commit partial behavior.
 
 ### Task 3: Flow limits, candidate classification, and effective selection
 
@@ -216,7 +262,7 @@ git commit -m "feat: discover McCabe minimum reflux candidates"
 
 **Interfaces:**
 - Consumes: Task 2 raw candidates and the material-balance `D` supplied by the caller.
-- Produces: `calculate_internal_flows(...)`, `calculate_reflux_flow_limits(...)`, and `calculate_minimum_reflux(...)`.
+- Produces: `calculate_internal_flows(...)`, `calculate_reflux_flow_limits(...)`, `evaluate_operating_geometry(...)`, and `calculate_minimum_reflux(...)`.
 
 - [ ] **Step 1: Write failing internal-flow tests**
 
@@ -240,7 +286,10 @@ Expected: PASS.
 
 - [ ] **Step 5: Write failing classification and selection tests**
 
-Cover: negative stripping vapor rejection, physically valid feed pinch control, tangency control, flow control, coincident/tied limits, multiple accepted/rejected candidates, wrong section, no physical constraint, and a zero-flow geometric candidate attributed to the flow constraint.
+Cover: discovered-to-applicable/rejected transitions, negative stripping vapor
+rejection, physically valid feed-pinch control, tangency control, flow control,
+coincident/tied limits, multiple accepted/rejected candidates, wrong section,
+and a zero-flow geometric candidate attributed to the flow constraint.
 
 - [ ] **Step 6: Run selector tests and verify red**
 
@@ -250,20 +299,43 @@ Expected: FAIL because classification/selection is missing.
 
 - [ ] **Step 7: Implement classification and effective selection**
 
-Validate each raw candidate in isolation, retain rejection metadata, build the applicable-bound set, select its maximum within tolerance, and construct `minimum_line` from `r_min_effective` rather than a synthetic pinch.
+Validate each discovered candidate in isolation, retain rejection metadata,
+build the applicable-bound set, and calculate the provisional maximum. Do not
+yet claim it is globally minimal.
 
-- [ ] **Step 8: Run all minimum-reflux tests**
+- [ ] **Step 8: Write failing global-geometry tests**
+
+Cover a flow-controlled limit that is feasible immediately above the open
+boundary, an incomplete candidate set whose provisional maximum remains
+geometrically infeasible, a higher global-geometry boundary that restores
+feasibility, and a case where no feasible operating geometry exists at any
+searched reflux. The last case must raise `NoPhysicalSeparationError`, not
+`RootNotBracketedError`.
+
+- [ ] **Step 9: Run global-geometry tests and verify red**
+
+Run: `uv run pytest tests/features/mccabe_thiele/domain/test_minimum_reflux.py -k geometry -q`
+
+Expected: FAIL because global feasibility probing/search is missing.
+
+- [ ] **Step 10: Implement geometry assessment and final selection**
+
+Evaluate the equilibrium margins over both active sections with adaptive local
+refinement. Probe immediately above the provisional open limit; when needed,
+expand and scan reflux space for the lowest feasible boundary. Add
+`global_operating_geometry` as a controlling constraint when it is higher,
+then construct `minimum_line` from the final effective value.
+
+- [ ] **Step 11: Run all minimum-reflux tests**
 
 Run: `uv run pytest tests/features/mccabe_thiele/domain/test_minimum_reflux.py -q`
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 12: Preserve the red integration regression**
 
-```bash
-git add src/destilacion_playstore/features/mccabe_thiele/domain/minimum_reflux.py tests/features/mccabe_thiele/domain/test_minimum_reflux.py
-git commit -m "feat: select physical McCabe minimum reflux"
-```
+Run the Task 0 regression again. Expected: still red until Task 4 integrates
+the new domain path. Do not commit partial behavior.
 
 ### Task 4: Atomic result-contract migration and solver integration
 
@@ -286,7 +358,11 @@ git commit -m "feat: select physical McCabe minimum reflux"
 
 - [ ] **Step 1: Write failing operating-reflux tests**
 
-Assert direct mode below/equal/above effective minimum, multiple factor below/equal/above one, and use of `r_min_effective` rather than any rejected pinch value.
+Assert direct mode below/equal/above effective minimum, multiple factor
+below/equal/above one, and use of `r_min_effective` rather than any rejected
+pinch value. Add the `r_min_effective≈0` regression: multiple mode must reject
+the zero operating reflux produced by any finite factor, while a positive
+direct reflux may proceed to flow and geometry validation.
 
 - [ ] **Step 2: Run operating-line tests and verify red**
 
@@ -300,7 +376,13 @@ Keep the existing Spanish error distinction for below versus equality. `build_op
 
 - [ ] **Step 4: Write failing solver-order tests**
 
-Assert an interior azeotrope fails before minimum-reflux discovery, endpoint/outside crossings do not block, nonpositive operating flow raises `InvalidInternalFlowError`, and the result stores minimum, operating, and flows separately.
+Assert that a nontrivial azeotrope strictly between the products or exactly at
+`xW`/`xD` fails before minimum-reflux discovery. Assert that only the trivial
+global pure-component equalities at `0` and `1`, plus diagonal crossings
+outside the requested closed interval, do not block. Also assert that a
+nonpositive operating flow raises `InvalidInternalFlowError`, globally
+infeasible operating lines at `Rop` raise `NoPhysicalSeparationError`, and the
+result stores minimum, operating, and flows separately.
 
 - [ ] **Step 5: Run solver tests and verify red**
 
@@ -310,35 +392,59 @@ Expected: FAIL because orchestration still uses the combined reflux result and l
 
 - [ ] **Step 6: Implement corrected orchestration**
 
-Use this exact order: validate → balance → feed → azeotrope → LA → minimum reflux with supplied `D` → operating reflux → operating flows → flow positivity → operating lines → stages. Remove the duplicate azeotropic check from `step_stages()` only after the solver-order regression protects it.
+Use this exact order: validate → balance → feed → azeotrope → LA → minimum
+reflux with supplied `D` and the just-above-bound global feasibility search →
+operating reflux → operating flows → flow positivity → global geometry at
+`Rop` → operating lines → stages. Remove the duplicate azeotropic check from
+`step_stages()` only after the solver-order regression protects it.
 
-- [ ] **Step 7: Migrate the result contract and consumers atomically**
+- [ ] **Step 7: Protect the existing stage termination convention**
+
+Add a stepping assertion that the last equilibrium liquid composition reaches
+or crosses the bottoms specification:
+
+```text
+last_stage.equilibrium_x <= xW + COORDINATE_TOL
+```
+
+Do not require floating-point equality with `xW`, change NET/NPT conventions,
+or clamp the final stage artificially.
+
+- [ ] **Step 8: Migrate the result contract and consumers atomically**
 
 Replace `RefluxResult` and `McCabeThieleResult.reflux` with the separated fields,
 then mechanically update chart, procedure, view, PDF, Excel, and their fixtures
 to read stored effective/operating values. Do not add presentation behavior in
-this step.
+this step. Store all four operating flows, but do not add cards or any other
+visible presentation for them.
 
-- [ ] **Step 8: Run focused and consumer tests**
+- [ ] **Step 9: Run focused and consumer tests**
 
 Run: `uv run pytest tests/features/mccabe_thiele/domain/test_minimum_reflux.py tests/features/mccabe_thiele/domain/test_operating_lines.py tests/features/mccabe_thiele/domain/test_solver.py tests/features/mccabe_thiele/presentation tests/features/mccabe_thiele/infrastructure -q`
 
 Expected: PASS.
 
-- [ ] **Step 9: Run the complete suite before the contract commit**
+- [ ] **Step 10: Turn the Task 0 SQLite regression green**
+
+Run: `uv run pytest tests/features/mccabe_thiele/application/test_calculate_mccabe_thiele.py::test_two_propanol_water_uses_physical_effective_minimum_reflux -q`
+
+Expected: PASS for the domain values asserted in Task 0. Stage counts remain
+unpinned until their independent validation in Task 5.
+
+- [ ] **Step 11: Run the complete suite before the contract commit**
 
 Run: `uv run pytest -q`
 
 Expected: PASS; no intermediate consumer may still depend on `result.reflux`.
 
-- [ ] **Step 10: Commit**
+- [ ] **Step 12: Commit the atomic correction, including the pre-existing regression**
 
 ```bash
 git add src/destilacion_playstore/features/mccabe_thiele src/destilacion_playstore/core/exceptions.py tests/features/mccabe_thiele
 git commit -m "fix: apply physical McCabe reflux constraints"
 ```
 
-### Task 5: Real SQLite regression and corrected stage expectations
+### Task 5: Independently validate and pin corrected stage expectations
 
 **Files:**
 - Modify: `tests/features/mccabe_thiele/application/test_calculate_mccabe_thiele.py`
@@ -346,21 +452,34 @@ git commit -m "fix: apply physical McCabe reflux constraints"
 
 **Interfaces:**
 - Consumes: the completed domain solver through `CalculateMcCabeThiele`.
-- Produces: verified real-system values and newly measured stages/feed stage.
+- Produces: independently validated stages and feed stage for the real-system
+  regression introduced before production in Task 0.
 
-- [ ] **Step 1: Add the real 2-propanol–water regression**
+- [ ] **Step 1: Re-run the existing real 2-propanol–water regression verbosely**
 
-Assert `q≈-0.0043457066`, retained rejected feed pinch `R≈0.5662409030` with `negative_stripping_vapor_flow`, `r_min_flow≈r_min_effective≈0.6739095111`, controlling stripping-vapor constraint, `Rop≈1.0108642667`, and all four operating flows greater than `FLOW_TOL_KMOL_H`.
+Confirm the Task 0 assertions remain green: `q≈-0.0043457066`, retained
+rejected feed pinch `R≈0.5662409030` with
+`negative_stripping_vapor_flow`,
+`r_min_flow≈0.6739095111`, `r_min_effective >= r_min_flow`,
+`Rop≈1.5*r_min_effective`, feasible global geometry, and all four operating
+flows greater than `FLOW_TOL_KMOL_H`. Record the measured effective controller
+instead of assuming that the algebraic flow bound controls.
 
 - [ ] **Step 2: Run the regression and inspect stage outputs**
 
 Run: `uv run pytest tests/features/mccabe_thiele/application/test_calculate_mccabe_thiele.py -k two_propanol -vv`
 
-Expected before final assertions: FAIL only on not-yet-recorded stage/feed-stage expectations, while printed diagnostic values remain physically consistent. Do not encode the old four-stage result.
+Expected: PASS for all already asserted physical values and emit the newly
+observed stage records for independent validation. Do not encode the old
+four-stage result or infer correctness solely from the solver completing.
 
 - [ ] **Step 3: Validate and pin corrected stage expectations**
 
-Confirm every stage equilibrium residual, every vertical point against its named operating line, final reach of `xW`, one reboiler, and one feed transition. Then assert the observed `NET`, `NPT`, and feed stage.
+Confirm every stage equilibrium residual and every vertical point against its
+named operating line. Assert that the last equilibrium liquid composition
+reaches or crosses `xW` within tolerance, rather than requiring equality.
+Confirm one reboiler and one feed transition, then assert the independently
+observed `NET`, `NPT`, and feed stage.
 
 - [ ] **Step 4: Add ideal and existing nonideal integration regressions**
 
@@ -397,7 +516,8 @@ git commit -m "test: cover physical McCabe reflux regression"
 
 Assert the procedure names the controlling constraint and the summary, chart,
 PDF, and Excel remain structurally unchanged while displaying the effective
-stored minimum and operating reflux.
+stored minimum and operating reflux. Assert explicitly that no visible cards,
+rows, columns, or controls for `L`, `V`, `L_bar`, or `V_bar` are introduced.
 
 - [ ] **Step 2: Run consumer tests and verify red**
 
@@ -436,7 +556,10 @@ git commit -m "refactor: consume effective McCabe reflux"
 
 - [ ] **Step 1: Update persistent project decisions**
 
-Record the separated minimum/operating reflux contract, full-domain candidate audit, internal-flow controller, and pre-Rmin azeotropic validation.
+Record the separated minimum/operating reflux contract, explicit candidate
+lifecycle, adaptive full-domain candidate audit, internal-flow and global-
+geometry controllers, product-endpoint azeotropic validation, and the fact
+that operating flows are stored without new visual controls.
 
 - [ ] **Step 2: Run all McCabe tests**
 
@@ -484,18 +607,20 @@ Report: original root cause, implemented strategy, pinch/tangency/flow/effective
 ## Exact Implementation Order
 
 ```text
-1. tolerances and immutable contracts
-2. full-domain roots
-3. tangencies
-4. internal-flow limits
-5. candidate classification
-6. effective selection
-7. operating reflux and operating flows
-8. early azeotropic validation
-9. solver orchestration
-10. real SQLite regression and corrected stages
-11. presentation/export consumers
-12. full verification and persistent notes
+1. failing real SQLite regression
+2. tolerances and immutable contracts
+3. adaptive full-domain roots and endpoint handling
+4. adaptive tangencies and one-sided derivatives
+5. internal-flow algebraic limits
+6. candidate lifecycle and classification
+7. global operating-geometry feasibility boundary
+8. effective physical selection or explicit no-solution error
+9. operating reflux, zero-minimum handling, and operating flows
+10. early closed-interval azeotropic validation
+11. solver orchestration and geometry validation at Rop
+12. independent stage validation and corrected expectations
+13. presentation/export consumers without flow cards
+14. full verification and persistent notes
 ```
 
 ## Final Flow
@@ -517,6 +642,10 @@ physical validation and classification
   ↓
 physically applicable constraints
   ↓
+global geometry immediately above greatest bound
+  ↓
+lowest globally feasible boundary or explicit no-solution error
+  ↓
 Rmin_effective + controlling_constraint
   ↓
 resolve_operating_reflux()
@@ -524,6 +653,8 @@ resolve_operating_reflux()
 Rop
   ↓
 internal flows at Rop
+  ↓
+positive-flow and global-geometry validation at Rop
   ↓
 operating lines
   ↓

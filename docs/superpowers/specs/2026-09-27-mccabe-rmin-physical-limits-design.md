@@ -32,17 +32,19 @@ R = 0.5662409030
 ```
 
 That feed-pinch candidate is retained for audit but rejected because it gives
-`V_bar = -6.46011649 kmol/h`. The controlling physical lower bound is:
+`V_bar = -6.46011649 kmol/h`. The independently known algebraic flow bound is:
 
 ```text
-Rmin_flow = Rmin_effective = 0.6739095111
-constraint = internal_stripping_vapor_flow
-Rop = 1.5 * Rmin_effective = 1.0108642667
+Rmin_flow = 0.6739095111
+flow constraint = internal_stripping_vapor_flow
 ```
 
-The stage count and feed stage are not specified in advance. They are accepted
-only after the corrected operating lines and stepping have been verified
-numerically.
+The design does not assume that this algebraic bound is the final physical
+minimum. `Rmin_effective`, its controlling constraint, `Rop`, the stage count,
+and feed stage are accepted only after global operating geometry and corrected
+stepping have been verified independently. If the flow bound is globally
+feasible immediately above equality, then—and only then—the expected multiple-
+mode operating reflux is approximately `1.0108642667`.
 
 ## Scope
 
@@ -61,6 +63,10 @@ The work includes:
 
 The work excludes visual redesign, database changes, thermodynamic equation
 changes, NET/NPT convention changes, and new dependencies.
+
+The four operating flows are stored for audit and future presentation work.
+This correction does not add cards, rows, columns, or other visible controls
+for `L`, `V`, `L_bar`, or `V_bar`.
 
 ## Domain Model
 
@@ -84,6 +90,7 @@ internal_rectifying_liquid_flow
 internal_rectifying_vapor_flow
 internal_stripping_liquid_flow
 internal_stripping_vapor_flow
+global_operating_geometry
 ```
 
 `CandidateRejectionReason` provides stable audit values instead of parsing
@@ -104,6 +111,22 @@ wrong_section
 azeotropic_barrier
 ```
 
+`MinimumRefluxCandidateStatus` separates the candidate lifecycle:
+
+```text
+discovered
+applicable
+rejected
+```
+
+Discovery returns `discovered`. Only physical classification may replace that
+status with `applicable` or `rejected`; an unvalidated candidate is never
+represented as implicitly valid or invalid.
+
+The model invariants are explicit: `discovered` and `applicable` have no
+rejection reason, while `rejected` requires one. A constructor or post-init
+validation rejects contradictory combinations.
+
 ### Candidate record
 
 `MinimumRefluxCandidate` is immutable and contains:
@@ -114,7 +137,7 @@ section: str
 r_value: float
 x: float | None
 y: float | None
-is_applicable: bool
+status: MinimumRefluxCandidateStatus
 rejection_reason: CandidateRejectionReason | None
 ```
 
@@ -144,6 +167,21 @@ r_vapor_stripping
 r_min_flow
 controlling_constraint
 ```
+
+`OperatingGeometryAssessment` is immutable and records the independent
+global-feasibility check:
+
+```text
+is_feasible: bool
+feed_intersection_x: float | None
+feed_intersection_y: float | None
+minimum_rectifying_margin: float | None
+minimum_stripping_margin: float | None
+failure_reason: str | None
+```
+
+This assessment is evidence about a trial reflux, not a discovered geometric
+pinch and therefore is not encoded as a candidate lifecycle state.
 
 ### Minimum and operating reflux
 
@@ -189,12 +227,13 @@ operations:
 find_feed_pinch_candidates(
     model: BinaryEquilibriumModel,
     feed_line: OperatingLine,
+    inputs: McCabeInputs,
 ) -> tuple[MinimumRefluxCandidate, ...]
 
 find_tangency_candidates(
     model: BinaryEquilibriumModel,
-    inputs: McCabeInputs,
     feed_line: OperatingLine,
+    inputs: McCabeInputs,
 ) -> tuple[MinimumRefluxCandidate, ...]
 ```
 
@@ -253,7 +292,9 @@ FLOW_TOL_KMOL_H = 1e-8
 COORDINATE_TOL = 1e-9
 DIAGONAL_TOL = 1e-6
 DERIVATIVE_STEP = 1e-5
-ROOT_SCAN_STEPS = 1000
+ADAPTIVE_INITIAL_INTERVALS = 64
+ADAPTIVE_MAX_DEPTH = 8
+GEOMETRY_PROBE_RELATIVE = 1e-5
 ```
 
 Existing behavior that relies on `GENERAL_TOL` or `REFLUX_TOL` keeps those
@@ -270,25 +311,33 @@ f(x) = equilibrium_y(x) - feed_line.y(x)
 
 The algorithm:
 
-1. samples the closed domain `[0,1]` using `ROOT_SCAN_STEPS`;
-2. records endpoints whose residual is within `ROOT_RESIDUAL_TOL`;
-3. refines every sign-change bracket with `scipy.optimize.brentq`;
-4. detects stationary residual points by bracketing changes in a centered
-   finite-difference derivative and refining them with `brentq`;
-5. accepts a stationary point as a tangential root only when its original
+1. evaluates both endpoints of the closed domain `[0,1]`;
+2. partitions the domain into `ADAPTIVE_INITIAL_INTERVALS`;
+3. recursively subdivides intervals with a sign change, near-zero residual,
+   derivative-sign change, or curvature indicating an unresolved extremum,
+   up to `ADAPTIVE_MAX_DEPTH`;
+4. refines every sign-change bracket with `scipy.optimize.brentq`;
+5. detects stationary residual points using centered differences internally
+   and second-order one-sided differences near `0` and `1`;
+6. accepts a stationary point as a tangential root only when its original
    residual is within `ROOT_RESIDUAL_TOL`;
-6. deduplicates roots within `COORDINATE_TOL`;
-7. evaluates `x`, `y`, and the reflux line through `(xD,xD)` without assuming
+7. records near-boundary roots and deduplicates within `COORDINATE_TOL`;
+8. evaluates `x`, `y`, and the reflux line through `(xD,xD)` without assuming
    monotonicity or uniqueness.
+
+No finite sampling can prove that an arbitrary black-box curve has no further
+roots. Adaptive discovery is paired with the independent global operating-
+geometry check below; the candidate list alone never proves minimality.
 
 For `q≈1`, the feed line remains vertical. The only feed-pinch coordinate is
 `x=zF`, with `y=equilibrium_y(zF)`, subject to the same physical validation.
 
 ## Tangency Discovery
 
-The equilibrium interface supplies values, not analytic derivatives. A
-centered finite difference with `DERIVATIVE_STEP` is therefore used only by
-McCabe geometry.
+The equilibrium interface supplies values, not analytic derivatives. Centered
+finite differences are used internally and second-order one-sided differences
+are used near domain or section endpoints. Adaptive subdivision separates
+nearby stationary points before refining derivative brackets with `brentq`.
 
 Rectifying tangencies solve:
 
@@ -361,6 +410,38 @@ A zero flow that coincides with an independently calculated flow bound is not
 a normal geometric pinch. The flow constraint, rather than the geometric
 candidate, owns that limiting explanation.
 
+## Global Operating-Geometry Feasibility
+
+`evaluate_operating_geometry(model, inputs, feed_line, reflux)` constructs the
+LA–LOZE intersection and LOZA for a trial reflux. It returns an immutable
+assessment with feasibility, both intersection coordinates, the minimum
+rectifying/stripping equilibrium margins, and a failure reason.
+
+The assessment requires finite coordinates, correct section ordering, no
+degenerate denominator, and LOZE/LOZA on the physically usable side of the
+equilibrium curve throughout their active intervals. Margin minima are found
+with adaptive interval refinement rather than only a fixed plotting grid.
+
+After collecting discovered applicable bounds, evaluate geometry immediately
+above the open limit:
+
+```text
+R_probe = R_bound + max(
+    REFLUX_TOL,
+    GEOMETRY_PROBE_RELATIVE * max(1, R_bound),
+)
+```
+
+If `R_probe` is infeasible, expand the reflux interval upward, adaptively scan
+all feasibility transitions, and refine the lowest feasible boundary. Add
+that boundary as a `global_operating_geometry` constraint before selecting the
+effective minimum. If no feasible reflux can be found, the separation is
+physically infeasible even though algebraic flow bounds exist.
+
+Repeat the same global assessment at the resolved `Rop`, including strict
+positive-flow checks. A missed geometric candidate can therefore neither
+prove minimality nor reach stage stepping silently.
+
 ## Effective Minimum-Reflux Selection
 
 Selection occurs only after classification:
@@ -368,16 +449,19 @@ Selection occurs only after classification:
 1. collect `r_min_flow`;
 2. collect `R` from applicable feed-pinch candidates;
 3. collect `R` from applicable rectifying and stripping tangencies;
-4. fail with a controlled physical-solution error if no finite nonnegative
-   bound exists;
-5. choose the greatest applicable bound within `REFLUX_TOL`;
-6. record its `MinimumRefluxConstraint` using stable tie handling;
-7. report the greatest finite discovered feed-pinch value as `r_min_pinch` and
+4. probe global geometry immediately above the greatest discovered bound;
+5. discover and include the global-geometry feasibility boundary when the
+   initial probe is infeasible;
+6. fail with `NoPhysicalSeparationError` when no geometrically feasible
+   reflux can be found, even if algebraic flow limits exist;
+7. choose the greatest physically applicable bound within `REFLUX_TOL`;
+8. record its `MinimumRefluxConstraint` using stable tie handling;
+9. report the greatest finite discovered feed-pinch value as `r_min_pinch` and
    the greatest finite discovered tangency value as `r_min_tangency`, even when
    that summary candidate is rejected; its candidate record remains the
    authority for applicability and rejection reason, and `None` means the
    category was not discovered at all;
-8. build `minimum_line` from the effective value:
+10. build `minimum_line` from the effective value:
 
 ```text
 m = Rmin_effective / (Rmin_effective + 1)
@@ -396,20 +480,29 @@ No synthetic equilibrium pinch is created when a flow constraint controls.
 - equality within `REFLUX_TOL` raises the existing finite-stage limit error;
 - a smaller value raises the existing insufficient-reflux error.
 
+When `Rmin_effective≈0`, multiplying by any finite factor still gives
+`Rop≈0`. Multiple mode therefore raises a controlled `InsufficientRefluxError`
+that requires a positive direct reflux; `factor>1` alone is not sufficient.
+
 After resolution, the solver calculates and stores
 `internal_flows_at_operating_reflux`. Any flow less than or equal to
-`FLOW_TOL_KMOL_H` raises a controlled `InvalidInternalFlowError`; it never
-reaches operating-line construction or stepping.
+`FLOW_TOL_KMOL_H` raises a controlled `InvalidInternalFlowError`. The global
+geometry assessment is then applied at `Rop`; failure raises
+`NoPhysicalSeparationError` before operating lines reach stage stepping.
 
 ## Azeotropic Barrier
 
-The solver checks `model.crosses_diagonal(xW, xD)` after feed calculation and
-before minimum-reflux discovery. The adapter detects sign-changing and
-tangential interior roots of `equilibrium_y(x)-x`; pure-component endpoint
-equalities are excluded. A root strictly inside the requested separation
-interval raises `AzeotropicBarrierError` with an actionable message. Roots
-outside `[xW,xD]`, including the 2-propanol–water azeotrope at approximately
-`0.676956` when `xD=0.6`, do not block the request.
+After feed calculation and before minimum-reflux discovery, the solver obtains
+the roots of `equilibrium_y(x)-x` over the closed requested interval. The
+adapter detects sign-changing and tangential roots with the same adaptive,
+endpoint-aware strategy used for feed intersections.
+
+Only the universal pure-component equalities at global `x=0` and `x=1` are
+ignored. A nontrivial azeotrope exactly at `xW` or `xD` is a barrier because
+the specified product is only approached asymptotically; roots strictly
+between them also block. Roots outside the closed interval `[xW,xD]`,
+including the 2-propanol–water azeotrope near `0.676956` when `xD=0.6`, do not
+block the request.
 
 The check remains an equilibrium-adapter responsibility and does not duplicate
 Van Laar or phase-equilibrium equations.
@@ -420,12 +513,16 @@ Add `InvalidInternalFlowError(CalculationError)` for a resolved `Rop` that
 cannot produce all required positive internal flows. Continue using:
 
 - `AzeotropicBarrierError` for an actual diagonal barrier;
-- `RootNotBracketedError` when no physical minimum-reflux constraint can be
-  constructed;
+- `RootNotBracketedError` only when a required numerical root operation lacks
+  a valid bracket;
 - `InsufficientRefluxError` for direct or multiple reflux at/below the
   effective minimum;
 - `McCabeValidationError` for invalid factors or nonpositive supplied balance
   results.
+
+Add `NoPhysicalSeparationError(CalculationError)` when algebraic lower bounds
+exist but no globally feasible operating geometry exists. The two errors are
+not interchangeable.
 
 No traceback or internal enum name is shown directly to the user.
 
@@ -442,6 +539,7 @@ No traceback or internal enum name is shown directly to the user.
 - `src/destilacion_playstore/core/exceptions.py`
 - `src/destilacion_playstore/features/mccabe_thiele/domain/models.py`
 - `src/destilacion_playstore/features/mccabe_thiele/domain/operating_lines.py`
+- `src/destilacion_playstore/features/mccabe_thiele/domain/equilibrium.py`
 - `src/destilacion_playstore/features/mccabe_thiele/domain/solver.py`
 - `src/destilacion_playstore/features/mccabe_thiele/presentation/chart_data.py`
 - `src/destilacion_playstore/features/mccabe_thiele/presentation/procedure.py`
@@ -468,28 +566,41 @@ Tests assert physical outcomes rather than copying implementation formulas:
 8. superheated vapor `q<0` produces correct bounds;
 9. subcooled liquid `q>1` produces correct bounds;
 10. multiple full-domain intersections are all retained and classified;
-11. a tangential LA root is detected without a sign change;
-12. no physical candidate or bound raises a controlled error;
-13. an azeotrope inside `[xW,xD]` blocks before `Rmin`;
-14. an azeotrope outside the interval does not block;
-15. direct reflux below, equal to, and above effective `Rmin`;
-16. multiple factors invalid at/below one and valid above one;
-17. previously valid ideal and nonideal integrations remain valid;
-18. the real SQLite regression produces approximately the diagnosed values,
+11. close/tangential roots and endpoint roots are detected by adaptive and
+    one-sided evaluations;
+12. candidates progress explicitly from discovered to applicable/rejected;
+13. an algebraic flow bound without feasible global geometry raises
+    `NoPhysicalSeparationError`;
+14. global geometry is feasible immediately above the controlling limit and
+    again at `Rop`;
+15. a nontrivial azeotrope strictly inside or exactly at `xW`/`xD` blocks;
+16. pure-component diagonal equalities at global `0` and `1` do not block;
+17. an azeotrope outside the interval does not block;
+18. direct reflux below, equal to, and above effective `Rmin`;
+19. multiple factors invalid at/below one, valid above one for positive
+    `Rmin`, and rejected when `Rmin≈0` would still give `Rop≈0`;
+20. the last stage may reach or cross `xW` under the existing termination
+    tolerance; exact floating-point equality is not required;
+21. previously valid ideal and nonideal integrations remain valid;
+22. the real SQLite regression produces approximately the diagnosed values,
     positive flows at `Rop`, and newly measured stage/feed-stage results.
 
 ## Risks
 
 - Finite-difference derivatives may produce duplicate or noisy tangencies;
   residual validation and coordinate deduplication are mandatory.
+- Adaptive discovery still operates on a black-box equilibrium function; the
+  independent global-geometry search prevents an incomplete candidate set
+  from being treated as proof of minimum feasibility.
 - Nonmonotonic equilibrium can expose existing stage-inversion assumptions;
   failures must not be hidden inside the `Rmin` correction.
 - Open flow limits are degenerate at equality; only `Rop` may be used to build
   operational LOZE/LOZA.
 - Renaming the combined reflux result affects presentation and export
   consumers; all must consume stored fields without recomputation.
-- A broad diagonal-crossing test can falsely block endpoint equality; only an
-  interior barrier within the requested separation interval is invalid.
+- A broad diagonal-crossing test can confuse pure endpoints with azeotropes;
+  global `0`/`1` equalities are ignored, but nontrivial roots at either product
+  composition remain barriers.
 - Native Excel formulas and chart ranges must keep using the effective stored
   `Rmin`, not recreate candidate selection.
 
