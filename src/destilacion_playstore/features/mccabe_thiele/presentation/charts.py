@@ -153,6 +153,9 @@ def build_mccabe_chart(
         _series("LOZE", data.rectifying, "#087CA4", show_tooltips=False),
         _series("LOZA", data.stripping, "#D36C52", show_tooltips=False),
     ]
+    minimum_reflux_series_index = next(
+        index for index, item in enumerate(series) if item.data == "Rmin"
+    )
     series.append(_stage_path_series(data.stage_path))
     series.append(_characteristic_points_series(data.characteristic_points))
     characteristic_series_index = len(series) - 1
@@ -170,7 +173,7 @@ def build_mccabe_chart(
         if event.type == fch.ChartEventType.POINTER_EXIT:
             characteristic_tooltip.visible = False
         else:
-            selected = next(
+            selected_characteristic = next(
                 (
                     spot
                     for spot in event.spots
@@ -179,10 +182,26 @@ def build_mccabe_chart(
                 ),
                 None,
             )
-            characteristic_tooltip.visible = selected is not None
-            if selected is not None:
+            selected_minimum_reflux = next(
+                (
+                    spot
+                    for spot in event.spots
+                    if spot.bar_index == minimum_reflux_series_index
+                    and spot.spot_index == 0
+                ),
+                None,
+            )
+            characteristic_tooltip.visible = (
+                selected_characteristic is not None
+                or selected_minimum_reflux is not None
+            )
+            if selected_characteristic is not None:
                 characteristic_tooltip.content.value = _characteristic_text(
-                    data.characteristic_points[selected.spot_index]
+                    data.characteristic_points[selected_characteristic.spot_index]
+                )
+            elif selected_minimum_reflux is not None:
+                characteristic_tooltip.content.value = (
+                    f"b Rmin = {data.minimum_reflux_intercept:.5f}"
                 )
         try:
             characteristic_tooltip.page

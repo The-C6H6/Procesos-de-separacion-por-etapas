@@ -43,6 +43,7 @@ class McCabeChartData:
     diagonal: tuple[XYPoint, ...]
     feed_line: tuple[XYPoint, ...]
     minimum_reflux: tuple[XYPoint, ...]
+    minimum_reflux_intercept: float
     rectifying: tuple[XYPoint, ...]
     stripping: tuple[XYPoint, ...]
     stage_segments: tuple[StageSegment, ...]
@@ -54,6 +55,7 @@ class McCabeChartData:
 
 
 def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
+    minimum_reflux_intercept = result.reflux.minimum_line.intercept
     feed_points = (
         XYPoint(result.inputs.feed_z_a, result.inputs.feed_z_a),
         XYPoint(
@@ -112,9 +114,10 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
         diagonal=(XYPoint(0.0, 0.0), XYPoint(1.0, 1.0)),
         feed_line=feed_points,
         minimum_reflux=(
+            XYPoint(0.0, minimum_reflux_intercept),
             XYPoint(result.inputs.distillate_x_a, result.inputs.distillate_x_a),
-            XYPoint(result.reflux.pinch_x, result.reflux.pinch_y),
         ),
+        minimum_reflux_intercept=minimum_reflux_intercept,
         rectifying=(
             XYPoint(result.inputs.distillate_x_a, result.inputs.distillate_x_a),
             XYPoint(intersection_x, intersection_y),

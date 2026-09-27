@@ -16,6 +16,22 @@ def test_chart_data_contains_all_mccabe_series(mccabe_result) -> None:
     assert len(data.stage_segments) == 2 * mccabe_result.net
 
 
+def test_minimum_reflux_line_reaches_y_axis_intercept(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+    intercept = mccabe_result.reflux.minimum_line.intercept
+
+    assert data.minimum_reflux_intercept == pytest.approx(intercept)
+    assert (data.minimum_reflux[0].x, data.minimum_reflux[0].y) == pytest.approx(
+        (0.0, intercept)
+    )
+    assert (data.minimum_reflux[-1].x, data.minimum_reflux[-1].y) == pytest.approx(
+        (
+            mccabe_result.inputs.distillate_x_a,
+            mccabe_result.inputs.distillate_x_a,
+        )
+    )
+
+
 def test_feed_line_is_bounded_by_feed_point_and_operating_intersection(mccabe_result) -> None:
     data = build_chart_data(mccabe_result)
 

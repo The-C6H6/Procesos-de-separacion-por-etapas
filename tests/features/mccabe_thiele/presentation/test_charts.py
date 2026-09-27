@@ -105,6 +105,31 @@ def test_characteristic_points_show_a_controlled_hover_panel(mccabe_result) -> N
     assert panel.visible is False
 
 
+def test_minimum_reflux_intercept_shows_controlled_tooltip(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+    screenshot = build_mccabe_chart(data)
+    stack = screenshot.content.controls[0]
+    chart = stack.controls[0]
+    panel = stack.controls[1]
+    rmin_index = next(
+        index
+        for index, series in enumerate(chart.data_series)
+        if series.data == "Rmin"
+    )
+
+    chart.on_event(
+        SimpleNamespace(
+            type=fch.ChartEventType.POINTER_HOVER,
+            spots=[SimpleNamespace(bar_index=rmin_index, spot_index=0)],
+        )
+    )
+
+    assert panel.visible is True
+    assert panel.content.value == (
+        f"b Rmin = {mccabe_result.reflux.minimum_line.intercept:.5f}"
+    )
+
+
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:
     chart = _chart(build_txy_chart(build_chart_data(mccabe_result)))
 
