@@ -92,6 +92,10 @@
 - Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
   are numeric; direct algebra uses formulas; McCabe and T-x-y are native
   scatter charts. PDF renders both charts as vectors.
+- McCabe feed-line presentation is labeled `LA` and is drawn only between the
+  feed point on the diagonal `(zF, zF)` and the common LA--LOZE--LOZA
+  intersection. The summary renders LOZE, LOZA, and LA equations in Markdown;
+  stage-section labels are translated only for user-facing UI/PDF/Excel data.
 - Phase 4 supports direct reflux and multiples of `Rmin`. Its shared
   equilibrium-adapter boundary keeps the selected ideal/nonideal model
   consistent through feed condition, minimum reflux, plots, and stepping.
