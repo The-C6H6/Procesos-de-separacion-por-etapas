@@ -20,6 +20,21 @@ if TYPE_CHECKING:
 INPUT_WIDTH = 340
 INPUT_SPACING = 14
 TAB_VIEW_HEIGHT = 620
+MODEL_LABELS = {
+    EquilibriumKind.IDEAL: "Ideal",
+    EquilibriumKind.NONIDEAL: "No ideal",
+}
+REFLUX_LABELS = {
+    RefluxMode.DIRECT: "Valor R",
+    RefluxMode.MULTIPLE: "Múltiplo de Rmin",
+}
+THERMAL_STATE_LABELS = {
+    "subcooled_liquid": "Líquido subenfriado",
+    "saturated_liquid": "Líquido saturado",
+    "two_phase": "Mezcla líquido-vapor",
+    "saturated_vapor": "Vapor saturado",
+    "superheated_vapor": "Vapor sobrecalentado",
+}
 
 
 def _input_section(
@@ -45,6 +60,24 @@ def _input_section(
     )
 
 
+def _summary_card(label: str, value: str, *, columns: int = 4) -> ft.Container:
+    return ft.Container(
+        data=label,
+        col={"xs": 6, "md": columns},
+        bgcolor="#EAF5F7",
+        border_radius=14,
+        padding=14,
+        content=ft.Column(
+            spacing=5,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Text(label, size=12, color="#54707E"),
+                ft.Text(value, size=18, weight=ft.FontWeight.BOLD),
+            ],
+        ),
+    )
+
+
 class McCabeThieleView:
     def __init__(
         self,
@@ -61,7 +94,7 @@ class McCabeThieleView:
         self.model = ft.Dropdown(
             label="Modelo de equilibrio",
             value=EquilibriumKind.IDEAL.value,
-            options=[ft.DropdownOption(key=item.value, text=item.value.title()) for item in EquilibriumKind],
+            options=[ft.DropdownOption(key=item.value, text=MODEL_LABELS[item]) for item in EquilibriumKind],
             on_select=lambda _: self.model_changed(),
         )
         self.component_1 = ft.Dropdown(label="Componente 1", on_select=lambda _: self.component_1_changed())
@@ -75,7 +108,7 @@ class McCabeThieleView:
         self.reflux_mode = ft.Dropdown(
             label="Modo de reflujo",
             value=RefluxMode.MULTIPLE.value,
-            options=[ft.DropdownOption(key=item.value, text=item.value.title()) for item in RefluxMode],
+            options=[ft.DropdownOption(key=item.value, text=REFLUX_LABELS[item]) for item in RefluxMode],
             on_select=lambda _: self.reflux_mode_changed(),
         )
         self.reflux_value = ft.TextField(label="Múltiplo de Rmin", value="1.5", on_change=lambda _: self.inputs_changed())
@@ -117,7 +150,9 @@ class McCabeThieleView:
             on_click=lambda _: self.calculate(),
         )
         self.error_banner = ft.Text(color="#B3261E")
-        self.summary = ft.Text("Completa las entradas y calcula el diseño.")
+        self.summary_context = ft.Text("Completa las entradas y calcula el diseño.")
+        self.summary_cards: tuple[ft.Container, ...] = ()
+        self.summary = ft.Column(controls=[self.summary_context], spacing=12)
         self.equilibrium_table = ft.DataTable(columns=[], rows=[])
         self.stage_table = ft.DataTable(columns=[], rows=[])
         self.tab_bar = ft.TabBar(tabs=[ft.Tab(label=value) for value in ("Resumen", "McCabe", "T-x-y", "Tabla")])
@@ -184,7 +219,7 @@ class McCabeThieleView:
 
     def reflux_mode_changed(self) -> None:
         if self.reflux_mode.value == RefluxMode.DIRECT.value:
-            self.reflux_value.label = "Reflujo de operación Rop"
+            self.reflux_value.label = "Valor R"
         else:
             self.reflux_value.label = "Múltiplo de Rmin"
         self.inputs_changed()
@@ -224,26 +259,61 @@ class McCabeThieleView:
             return
         self.state.accept_result(inputs, result)
         self.chart_data = build_chart_data(result)
-        self.summary.value = (
-            f"Modelo {result.inputs.equilibrium_kind.value} | {result.component_a.name_es} (A) + {result.component_b.name_es} (B) | P {result.inputs.pressure_kpa:.4f} kPa\n"
-            f"Tb {result.feed_condition.bubble_temperature_c:.3f} °C | Tr {result.feed_condition.dew_temperature_c:.3f} °C | Estado {result.feed_condition.thermal_state.value}\n"
-            f"Rmin {result.reflux.r_min:.4f} | Rop {result.reflux.r_operating:.4f} | q {result.feed_condition.q:.4f}\n"
-            f"NET {result.net} | NPT {result.npt} | Plato alim. {result.feed_stage}\n"
-            f"D {result.distillate_flow_kmol_h:.3f} kmol/h | W {result.bottoms_flow_kmol_h:.3f} kmol/h"
+        self.summary_context.value = (
+            f"Modelo: {MODEL_LABELS[result.inputs.equilibrium_kind]}  ·  "
+            f"{result.component_a.name_es.title()} (A) + {result.component_b.name_es.title()} (B)\n"
+            f"P: {result.inputs.pressure_kpa:.4f} kPa  ·  "
+            f"Tb: {result.feed_condition.bubble_temperature_c:.3f} °C  ·  "
+            f"Tr: {result.feed_condition.dew_temperature_c:.3f} °C  ·  "
+            f"Estado: {THERMAL_STATE_LABELS[result.feed_condition.thermal_state.value]}"
         )
+        self.summary_cards = (
+            _summary_card("Rmin", f"{result.reflux.r_min:.4f}"),
+            _summary_card("Rop", f"{result.reflux.r_operating:.4f}"),
+            _summary_card("q", f"{result.feed_condition.q:.4f}"),
+            _summary_card("NET", str(result.net)),
+            _summary_card("NPT", str(result.npt)),
+            _summary_card("Plato alim.", str(result.feed_stage)),
+            _summary_card("D", f"{result.distillate_flow_kmol_h:.3f} kmol/h", columns=6),
+            _summary_card("W", f"{result.bottoms_flow_kmol_h:.3f} kmol/h", columns=6),
+        )
+        self.summary.controls = [
+            ft.Container(
+                bgcolor="#FFFFFF",
+                border_radius=14,
+                padding=14,
+                content=self.summary_context,
+            ),
+            ft.ResponsiveRow(controls=list(self.summary_cards), spacing=10, run_spacing=10),
+        ]
         self.equilibrium_table = ft.DataTable(
+            expand=True,
             columns=[ft.DataColumn(ft.Text(value)) for value in ("x_A", "y_A", "T [°C]")],
             rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(f"{point.x_a:.5f}")), ft.DataCell(ft.Text(f"{point.y_a:.5f}")), ft.DataCell(ft.Text(f"{point.temperature_c:.3f}"))]) for point in result.equilibrium_points],
         )
         self.stage_table = ft.DataTable(
+            expand=True,
             columns=[ft.DataColumn(ft.Text(value)) for value in ("Etapa", "Sección", "x inicio", "y inicio", "x equilibrio", "y operación", "Línea", "Residual")],
             rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(step.section)), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
+        )
+        self.table_wrappers = (
+            ft.Container(content=self.equilibrium_table, expand=True),
+            ft.Container(content=self.stage_table, expand=True),
         )
         self.tab_view.controls = [
             ft.Column(controls=[self.summary], scroll=ft.ScrollMode.AUTO),
             ft.Column(controls=[ft.Row(controls=[ft.Text("Diagrama McCabe–Thiele"), ft.IconButton(ft.Icons.FULLSCREEN, on_click=lambda _: self._open_expanded())]), build_mccabe_chart(self.chart_data)], scroll=ft.ScrollMode.AUTO),
             ft.Column(controls=[build_txy_chart(self.chart_data)], scroll=ft.ScrollMode.AUTO),
-            ft.Column(controls=[ft.Text("Equilibrio", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.equilibrium_table], scroll=ft.ScrollMode.AUTO), ft.Text("Etapas", weight=ft.FontWeight.BOLD), ft.Row(controls=[self.stage_table], scroll=ft.ScrollMode.AUTO)], scroll=ft.ScrollMode.AUTO),
+            ft.Column(
+                controls=[
+                    ft.Text("Equilibrio", weight=ft.FontWeight.BOLD),
+                    self.table_wrappers[0],
+                    ft.Text("Etapas", weight=ft.FontWeight.BOLD),
+                    self.table_wrappers[1],
+                ],
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
         ]
         self.tabs.visible = True
         self.procedure.controls = [ft.Markdown(build_procedure(result))]

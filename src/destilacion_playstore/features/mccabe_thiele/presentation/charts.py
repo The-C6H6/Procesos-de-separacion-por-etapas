@@ -169,9 +169,16 @@ def build_txy_chart(data: McCabeChartData) -> ft.Screenshot:
 
 
 def build_expanded_chart_dialog(data: McCabeChartData) -> ft.AlertDialog:
-    return ft.AlertDialog(
+    dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text("Diagrama McCabe–Thiele"),
         content=build_mccabe_chart(data, expanded=True),
-        actions=[ft.Button("Cerrar")],
     )
+
+    def close_dialog(_) -> None:
+        dialog.open = False
+        if dialog.parent is not None:
+            dialog.update()
+
+    dialog.actions = [ft.Button("Cerrar", on_click=close_dialog)]
+    return dialog

@@ -93,11 +93,22 @@ def test_reflux_mode_updates_the_single_value_field() -> None:
 
     view.reflux_mode.value = "direct"
     view.reflux_mode_changed()
-    assert view.reflux_value.label == "Reflujo de operación Rop"
+    assert view.reflux_value.label == "Valor R"
 
     view.reflux_mode.value = "multiple"
     view.reflux_mode_changed()
     assert view.reflux_value.label == "Múltiplo de Rmin"
+    connection.close()
+
+
+def test_dropdown_options_are_fully_localized_in_spanish() -> None:
+    view, connection = build_view()
+
+    assert [option.text for option in view.model.options] == ["Ideal", "No ideal"]
+    assert [option.text for option in view.reflux_mode.options] == [
+        "Valor R",
+        "Múltiplo de Rmin",
+    ]
     connection.close()
 
 
@@ -109,13 +120,13 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
 
     assert view.state.result is not None
     assert [tab.label for tab in view.tab_bar.tabs] == ["Resumen", "McCabe", "T-x-y", "Tabla"]
-    assert "Rmin" in view.summary.value
-    assert "Rop" in view.summary.value
-    assert "q" in view.summary.value
-    assert "NET" in view.summary.value
-    assert "NPT" in view.summary.value
-    assert "Modelo ideal" in view.summary.value
-    assert "Tb" in view.summary.value and "Tr" in view.summary.value
+    assert "Modelo: Ideal" in view.summary_context.value
+    assert "Líquido saturado" in view.summary_context.value
+    assert "saturated_liquid" not in view.summary_context.value
+    assert {card.data for card in view.summary_cards} == {
+        "Rmin", "Rop", "q", "NET", "NPT", "Plato alim.", "D", "W"
+    }
+    assert all(card.border_radius == 14 for card in view.summary_cards)
     assert view.equilibrium_table.rows
     assert view.stage_table.rows
     connection.close()
@@ -129,6 +140,18 @@ def test_result_tab_view_has_bounded_height_and_scrollable_pages() -> None:
 
     assert view.tab_view.height == 620
     assert all(page.scroll == ft.ScrollMode.AUTO for page in view.tab_view.controls)
+    connection.close()
+
+
+def test_result_tables_expand_to_the_available_width() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    view.calculate()
+
+    assert view.equilibrium_table.expand is True
+    assert view.stage_table.expand is True
+    assert all(wrapper.expand is True for wrapper in view.table_wrappers)
     connection.close()
 
 

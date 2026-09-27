@@ -47,3 +47,12 @@ def test_expanded_dialog_reuses_same_projection_with_larger_chart(mccabe_result)
     assert compact.data is data
     assert _chart(dialog.content).aspect_ratio < _chart(compact).aspect_ratio
 
+
+def test_expanded_dialog_close_button_closes_the_dialog(mccabe_result) -> None:
+    dialog = build_expanded_chart_dialog(build_chart_data(mccabe_result))
+    dialog.open = True
+
+    dialog.actions[0].on_click(None)
+
+    assert dialog.open is False
+
