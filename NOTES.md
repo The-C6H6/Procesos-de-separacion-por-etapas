@@ -92,6 +92,23 @@
 - Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
   are numeric; direct algebra uses formulas; McCabe and T-x-y are native
   scatter charts. PDF renders both charts as vectors.
+- McCabe--Thiele stores minimum reflux, operating reflux, and operating
+  internal flows as separate immutable results. Presentation and exporters
+  consume the stored effective values and never select `Rmin` independently.
+- Minimum-reflux discovery audits feed pinches and tangencies over the full
+  composition domain. Candidates progress explicitly from discovered to
+  applicable or rejected and retain rejection reasons for numerical audit.
+- Effective McCabe `Rmin` is the greatest physically applicable geometric,
+  internal-flow, or global operating-geometry boundary. Global feasibility is
+  searched in bounded `u = R / (R + 1)` space, with total reflux represented
+  by `u = 1`; no arbitrary maximum reflux is used.
+- The solver calculates feed quality once and passes `q` explicitly into the
+  minimum-reflux calculation. It validates azeotropic barriers before `Rmin`,
+  including nontrivial roots at product compositions while ignoring only the
+  trivial pure-component equalities at global zero and one.
+- Operating flows `L`, `V`, `L_bar`, and `V_bar` are stored in the McCabe
+  result for later use but intentionally have no new visual cards in this
+  domain correction.
 - McCabe feed-line presentation is labeled `LA` and is drawn only between the
   feed point on the diagonal `(zF, zF)` and the common LA--LOZE--LOZA
   intersection. The summary renders LOZE, LOZA, and LA equations in Markdown;
