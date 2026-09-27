@@ -12,16 +12,24 @@ def format_stage_section(section: str) -> str:
     return STAGE_SECTION_LABELS.get(section, section)
 
 
-def _line_equation(name: str, slope: float | None, intercept: float | None, vertical_x: float | None = None) -> str:
+def _line_equation(
+    name: str,
+    slope: float | None,
+    intercept: float | None,
+    vertical_x: float | None = None,
+) -> str:
     if vertical_x is not None:
-        return f"**{name}:** $x = {vertical_x:.5f}$"
+        return f"**{name}:**\n\n$x = {vertical_x:.5f}$"
     sign = "+" if intercept is not None and intercept >= 0 else "-"
-    return f"**{name}:** $y = {slope:.5f}x {sign} {abs(intercept or 0.0):.5f}$"
+    return (
+        f"**{name}:**\n\n"
+        f"$y = {slope:.5f}x {sign} {abs(intercept or 0.0):.5f}$"
+    )
 
 
 def build_operating_lines_markdown(result: McCabeThieleResult) -> str:
     lines = result.operating_lines
-    return "  \n".join(
+    return "\n\n\n".join(
         (
             _line_equation("LOZE", lines.rectifying.slope, lines.rectifying.intercept),
             _line_equation("LOZA", lines.stripping.slope, lines.stripping.intercept),

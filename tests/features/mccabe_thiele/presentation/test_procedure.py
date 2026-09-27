@@ -35,8 +35,8 @@ def test_pdf_procedure_is_plain_readable_text(mccabe_result) -> None:
 def test_operating_line_summary_contains_loze_loza_and_la_equations(mccabe_result) -> None:
     markdown = build_operating_lines_markdown(mccabe_result)
 
-    assert "**LOZE:**" in markdown
-    assert "**LOZA:**" in markdown
-    assert "**LA:**" in markdown
+    assert "**LOZE:**\n\n$y =" in markdown
+    assert "\n\n\n**LOZA:**\n\n$y =" in markdown
+    assert "\n\n\n**LA:**\n\n$" in markdown
     assert "$y =" in markdown or "$x =" in markdown
 
