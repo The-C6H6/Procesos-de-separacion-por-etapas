@@ -1,4 +1,7 @@
-from destilacion_playstore.features.mccabe_thiele.domain.models import McCabeThieleResult
+from destilacion_playstore.features.mccabe_thiele.domain.models import (
+    McCabeThieleResult,
+    MinimumRefluxConstraint,
+)
 
 
 STAGE_SECTION_LABELS = {
@@ -7,9 +10,36 @@ STAGE_SECTION_LABELS = {
     "stripping": "Agotamiento",
 }
 
+MINIMUM_REFLUX_CONSTRAINT_LABELS = {
+    MinimumRefluxConstraint.FEED_PINCH: "pinch de alimentación",
+    MinimumRefluxConstraint.RECTIFYING_TANGENCY: "tangencia de rectificación",
+    MinimumRefluxConstraint.STRIPPING_TANGENCY: "tangencia de agotamiento",
+    MinimumRefluxConstraint.INTERNAL_RECTIFYING_LIQUID_FLOW: (
+        "flujo líquido de rectificación"
+    ),
+    MinimumRefluxConstraint.INTERNAL_RECTIFYING_VAPOR_FLOW: (
+        "flujo de vapor de rectificación"
+    ),
+    MinimumRefluxConstraint.INTERNAL_STRIPPING_LIQUID_FLOW: (
+        "flujo líquido de agotamiento"
+    ),
+    MinimumRefluxConstraint.INTERNAL_STRIPPING_VAPOR_FLOW: (
+        "flujo de vapor de agotamiento"
+    ),
+    MinimumRefluxConstraint.GLOBAL_OPERATING_GEOMETRY: (
+        "factibilidad geométrica global"
+    ),
+}
+
 
 def format_stage_section(section: str) -> str:
     return STAGE_SECTION_LABELS.get(section, section)
+
+
+def format_minimum_reflux_constraint(
+    constraint: MinimumRefluxConstraint,
+) -> str:
+    return MINIMUM_REFLUX_CONSTRAINT_LABELS[constraint]
 
 
 def _line_equation(
@@ -47,6 +77,9 @@ def build_operating_lines_markdown(result: McCabeThieleResult) -> str:
 
 def build_procedure(result: McCabeThieleResult) -> str:
     first = result.stages[0]
+    controlling_constraint = format_minimum_reflux_constraint(
+        result.minimum_reflux.controlling_constraint
+    )
     return f"""## Modelo de equilibrio
 
 Modelo: **{result.inputs.equilibrium_kind.value}**. A = {result.component_a.name_es}; B = {result.component_b.name_es}.
@@ -73,6 +106,8 @@ Se construye con la composición $z_F={result.inputs.feed_z_a:.5f}$ y el valor d
 
 $R_{{min}}={result.minimum_reflux.r_min_effective:.6f}$; $R_{{op}}={result.operating_reflux.r_operating:.6f}$.
 
+Restricción controladora: **{controlling_constraint}**.
+
 ## Líneas operativas
 
 LOZE y LOZA se intersectan en $({result.operating_lines.intersection_x:.6f}, {result.operating_lines.intersection_y:.6f})$.
@@ -88,6 +123,9 @@ NET = {result.net}. El rehervidor cuenta como etapa de equilibrio, pero no como 
 
 
 def build_pdf_procedure(result: McCabeThieleResult) -> str:
+    controlling_constraint = format_minimum_reflux_constraint(
+        result.minimum_reflux.controlling_constraint
+    ).translate(str.maketrans("áéíóú", "aeiou"))
     return "\n".join(
         (
             "Balance de materia",
@@ -100,6 +138,7 @@ def build_pdf_procedure(result: McCabeThieleResult) -> str:
             f"Estado={result.feed_condition.thermal_state.value}; q={result.feed_condition.q:.6f}.",
             "Reflujo minimo y lineas operativas",
             f"Rmin={result.minimum_reflux.r_min_effective:.6f}; Rop={result.operating_reflux.r_operating:.6f}.",
+            f"Restriccion controladora: {controlling_constraint}.",
             "Escalonamiento y convencion de etapas",
             f"NET={result.net}; NPT=NET - 1={result.npt}; plato de alimentacion={result.feed_stage}; el rehervidor no es un plato fisico.",
         )

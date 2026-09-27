@@ -23,6 +23,7 @@ def test_procedure_contains_approved_steps_and_conventions(mccabe_result) -> Non
     assert "NPT" in procedure and "NET - 1" in procedure
     assert "rehervidor" in procedure.lower()
     assert "Etapa 1" in procedure
+    assert "Restricción controladora: **pinch de alimentación**" in procedure
 
 
 def test_pdf_procedure_is_plain_readable_text(mccabe_result) -> None:
@@ -30,6 +31,7 @@ def test_pdf_procedure_is_plain_readable_text(mccabe_result) -> None:
 
     assert "Balance de materia" in procedure
     assert "\\frac" not in procedure
+    assert "Restriccion controladora: pinch de alimentacion" in procedure
 
 
 def test_operating_line_summary_contains_loze_loza_and_la_equations(mccabe_result) -> None:
