@@ -166,17 +166,26 @@ def test_result_tables_expand_to_the_available_width() -> None:
     connection.close()
 
 
-def test_stage_table_translates_sections_to_spanish() -> None:
+def test_stage_table_shows_only_equilibrium_compositions() -> None:
     view, connection = build_view()
     configure_valid(view)
 
     view.calculate()
 
-    visible_sections = [row.cells[1].content.value for row in view.stage_table.rows]
-    assert "Rectificación" in visible_sections
-    assert "Transición de alimentación" in visible_sections
-    assert "Agotamiento" in visible_sections
-    assert "rectification" not in visible_sections
+    assert [column.label.value for column in view.stage_table.columns] == [
+        "Etapa",
+        "x equilibrio",
+        "y equilibrio",
+    ]
+    assert all(len(row.cells) == 3 for row in view.stage_table.rows)
+    first_step = view.state.result.stages[0]
+    first_row = view.stage_table.rows[0]
+    assert [cell.content.value for cell in first_row.cells] == [
+        str(first_step.stage_number),
+        f"{first_step.equilibrium_x:.5f}",
+        f"{first_step.equilibrium_y:.5f}",
+    ]
+    assert first_row.cells[2].content.value != f"{first_step.operating_y:.5f}"
     connection.close()
 
 

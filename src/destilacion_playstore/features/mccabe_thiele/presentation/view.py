@@ -10,7 +10,7 @@ from destilacion_playstore.features.mccabe_thiele.domain.models import Equilibri
 
 from .chart_data import build_chart_data
 from .charts import build_expanded_chart_dialog, build_mccabe_chart, build_txy_chart
-from .procedure import build_operating_line_markdowns, build_procedure, format_stage_section
+from .procedure import build_operating_line_markdowns, build_procedure
 from .state import McCabeModuleState
 
 if TYPE_CHECKING:
@@ -307,8 +307,20 @@ class McCabeThieleView:
         )
         self.stage_table = ft.DataTable(
             width=1100,
-            columns=[ft.DataColumn(ft.Text(value)) for value in ("Etapa", "Sección", "x inicio", "y inicio", "x equilibrio", "y operación", "Línea", "Residual")],
-            rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(format_stage_section(step.section))), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
+            columns=[
+                ft.DataColumn(ft.Text(value))
+                for value in ("Etapa", "x equilibrio", "y equilibrio")
+            ],
+            rows=[
+                ft.DataRow(
+                    cells=[
+                        ft.DataCell(ft.Text(str(step.stage_number))),
+                        ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")),
+                        ft.DataCell(ft.Text(f"{step.equilibrium_y:.5f}")),
+                    ]
+                )
+                for step in result.stages
+            ],
         )
         self.stage_scroll = ft.Row(
             controls=[self.stage_table],
