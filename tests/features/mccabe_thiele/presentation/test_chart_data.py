@@ -52,3 +52,16 @@ def test_stage_segments_retain_stage_metadata(mccabe_result) -> None:
     assert first_vertical.orientation == "vertical"
     assert first_horizontal.section == mccabe_result.stages[0].section
 
+
+def test_stage_tooltip_points_use_equilibrium_coordinates_once_per_stage(
+    mccabe_result,
+) -> None:
+    data = build_chart_data(mccabe_result)
+
+    assert len(data.stage_points) == mccabe_result.net
+    for projected, step in zip(data.stage_points, mccabe_result.stages):
+        assert projected.stage_number == step.stage_number
+        assert (projected.point.x, projected.point.y) == pytest.approx(
+            (step.equilibrium_x, step.equilibrium_y)
+        )
+

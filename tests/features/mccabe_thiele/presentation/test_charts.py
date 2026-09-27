@@ -15,7 +15,7 @@ def _chart(control: ft.Screenshot) -> fch.LineChart:
     return control.content.controls[0]
 
 
-def test_mccabe_chart_contains_all_named_series_and_tooltips(mccabe_result) -> None:
+def test_mccabe_chart_contains_all_named_series_and_stage_tooltips(mccabe_result) -> None:
     data = build_chart_data(mccabe_result)
     screenshot = build_mccabe_chart(data)
     chart = _chart(screenshot)
@@ -26,7 +26,27 @@ def test_mccabe_chart_contains_all_named_series_and_tooltips(mccabe_result) -> N
     assert "q-line" not in names
     assert any(str(name).startswith("Etapa 1") for name in names)
     assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
-    assert all(point.tooltip is not None for series in chart.data_series for point in series.points)
+
+    stage_segments = [
+        series for series in chart.data_series if str(series.data).startswith("Etapa ")
+    ]
+    assert all(
+        point.tooltip is None
+        for series in stage_segments
+        for point in series.points
+    )
+
+    stage_points = next(
+        series for series in chart.data_series if series.data == "Puntos de etapa"
+    )
+    assert len(stage_points.points) == mccabe_result.net
+    first_step = mccabe_result.stages[0]
+    assert stage_points.points[0].tooltip.text == (
+        f"Etapa {first_step.stage_number}\n"
+        f"x = {first_step.equilibrium_x:.5f}\n"
+        f"y = {first_step.equilibrium_y:.5f}"
+    )
+    assert "rectification" not in stage_points.points[0].tooltip.text
 
 
 def test_txy_chart_has_temperature_and_composition_axes(mccabe_result) -> None:

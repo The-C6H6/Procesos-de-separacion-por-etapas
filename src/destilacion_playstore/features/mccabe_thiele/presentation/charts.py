@@ -5,7 +5,7 @@ import flet_charts as fch
 
 from destilacion_playstore.core.theme import GRAPHITE
 
-from .chart_data import McCabeChartData, XYPoint
+from .chart_data import McCabeChartData, StagePoint, XYPoint
 
 
 def _labels(values: tuple[float, ...], decimals: int = 1):
@@ -30,6 +30,7 @@ def _series(
     *,
     curved: bool = False,
     tooltip_prefix: str = "",
+    show_tooltips: bool = True,
 ) -> fch.LineChartData:
     return fch.LineChartData(
         data=name,
@@ -37,8 +38,12 @@ def _series(
             fch.LineChartDataPoint(
                 point.x,
                 point.y,
-                tooltip=fch.LineChartDataPointTooltip(
-                    text=f"{tooltip_prefix}x={point.x:.3f}, y={point.y:.3f}"
+                tooltip=(
+                    fch.LineChartDataPointTooltip(
+                        text=f"{tooltip_prefix}x={point.x:.3f}, y={point.y:.3f}"
+                    )
+                    if show_tooltips
+                    else None
                 ),
             )
             for point in points
@@ -47,6 +52,30 @@ def _series(
         curved=curved,
         stroke_width=2.3,
         point=fch.ChartCirclePoint(radius=2.5, color=color),
+    )
+
+
+def _stage_points_series(points: tuple[StagePoint, ...]) -> fch.LineChartData:
+    color = "#061827"
+    return fch.LineChartData(
+        data="Puntos de etapa",
+        points=[
+            fch.LineChartDataPoint(
+                stage.point.x,
+                stage.point.y,
+                tooltip=fch.LineChartDataPointTooltip(
+                    text=(
+                        f"Etapa {stage.stage_number}\n"
+                        f"x = {stage.point.x:.5f}\n"
+                        f"y = {stage.point.y:.5f}"
+                    )
+                ),
+            )
+            for stage in points
+        ],
+        color=color,
+        stroke_width=0,
+        point=fch.ChartCirclePoint(radius=3, color=color),
     )
 
 
@@ -89,10 +118,11 @@ def build_mccabe_chart(
             f"Etapa {segment.stage_number} {segment.orientation}",
             segment.points,
             "#061827",
-            tooltip_prefix=f"Etapa {segment.stage_number} · {segment.section} · ",
+            show_tooltips=False,
         )
         for segment in data.stage_segments
     )
+    series.append(_stage_points_series(data.stage_points))
     chart = fch.LineChart(
         data_series=series,
         min_x=0,

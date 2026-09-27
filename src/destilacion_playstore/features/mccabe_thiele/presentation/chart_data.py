@@ -18,6 +18,12 @@ class StageSegment:
 
 
 @dataclass(frozen=True, slots=True)
+class StagePoint:
+    stage_number: int
+    point: XYPoint
+
+
+@dataclass(frozen=True, slots=True)
 class McCabeChartData:
     equilibrium: tuple[XYPoint, ...]
     diagonal: tuple[XYPoint, ...]
@@ -26,6 +32,7 @@ class McCabeChartData:
     rectifying: tuple[XYPoint, ...]
     stripping: tuple[XYPoint, ...]
     stage_segments: tuple[StageSegment, ...]
+    stage_points: tuple[StagePoint, ...]
     liquid_temperature: tuple[XYPoint, ...]
     vapor_temperature: tuple[XYPoint, ...]
 
@@ -83,6 +90,13 @@ def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
             XYPoint(result.inputs.bottoms_x_a, result.inputs.bottoms_x_a),
         ),
         stage_segments=tuple(stages),
+        stage_points=tuple(
+            StagePoint(
+                step.stage_number,
+                XYPoint(step.equilibrium_x, step.equilibrium_y),
+            )
+            for step in result.stages
+        ),
         liquid_temperature=tuple(XYPoint(point.x_a, point.temperature_c) for point in liquid),
         vapor_temperature=tuple(XYPoint(point.y_a, point.temperature_c) for point in vapor),
     )
