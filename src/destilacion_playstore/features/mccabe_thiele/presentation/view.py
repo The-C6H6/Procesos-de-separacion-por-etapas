@@ -17,6 +17,33 @@ if TYPE_CHECKING:
     from .export_controller import ExportController
 
 
+INPUT_WIDTH = 340
+INPUT_SPACING = 14
+
+
+def _input_section(
+    title: str,
+    controls: list[ft.Control],
+    *,
+    expanded: bool = False,
+) -> ft.ExpansionTile:
+    return ft.ExpansionTile(
+        title=title,
+        expanded=expanded,
+        controls=[
+            ft.Container(
+                alignment=ft.Alignment.CENTER,
+                padding=ft.Padding(0, 12, 0, 20),
+                content=ft.Column(
+                    controls=controls,
+                    spacing=INPUT_SPACING,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            )
+        ],
+    )
+
+
 class McCabeThieleView:
     def __init__(
         self,
@@ -51,20 +78,35 @@ class McCabeThieleView:
             on_select=lambda _: self.reflux_mode_changed(),
         )
         self.reflux_value = ft.TextField(label="Múltiplo de Rmin", value="1.5", on_change=lambda _: self.inputs_changed())
+        self.input_controls = (
+            self.model,
+            self.component_1,
+            self.component_2,
+            self.pressure,
+            self.feed_flow,
+            self.feed_z,
+            self.feed_temperature,
+            self.distillate_x,
+            self.bottoms_x,
+            self.reflux_mode,
+            self.reflux_value,
+        )
+        for control in self.input_controls:
+            control.width = INPUT_WIDTH
         self._refresh_first_options()
         self.input_sections = [
-            ft.ExpansionTile(
-                title="1. Sistema y equilibrio",
+            _input_section(
+                "1. Sistema y equilibrio",
+                [self.model, self.component_1, self.component_2, self.pressure],
                 expanded=True,
-                controls=[self.model, self.component_1, self.component_2, self.pressure],
             ),
-            ft.ExpansionTile(
-                title="2. Alimentación",
-                controls=[self.feed_flow, self.feed_z, self.feed_temperature],
+            _input_section(
+                "2. Alimentación",
+                [self.feed_flow, self.feed_z, self.feed_temperature],
             ),
-            ft.ExpansionTile(
-                title="3. Productos y reflujo",
-                controls=[self.distillate_x, self.bottoms_x, self.reflux_mode, self.reflux_value],
+            _input_section(
+                "3. Productos y reflujo",
+                [self.distillate_x, self.bottoms_x, self.reflux_mode, self.reflux_value],
             ),
         ]
         self.calculate_button = ft.Button(

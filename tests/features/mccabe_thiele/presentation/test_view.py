@@ -45,6 +45,36 @@ def test_view_has_three_input_sections_and_one_calculate_button() -> None:
     connection.close()
 
 
+def test_input_sections_use_uniform_centered_fields_with_clear_spacing() -> None:
+    view, connection = build_view()
+    expected_controls = (
+        view.model,
+        view.component_1,
+        view.component_2,
+        view.pressure,
+        view.feed_flow,
+        view.feed_z,
+        view.feed_temperature,
+        view.distillate_x,
+        view.bottoms_x,
+        view.reflux_mode,
+        view.reflux_value,
+    )
+
+    assert all(control.width == 340 for control in expected_controls)
+    for section in view.input_sections:
+        assert len(section.controls) == 1
+        wrapper = section.controls[0]
+        assert isinstance(wrapper, ft.Container)
+        assert wrapper.alignment == ft.Alignment.CENTER
+        assert wrapper.padding.top == 12
+        assert wrapper.padding.bottom == 20
+        assert isinstance(wrapper.content, ft.Column)
+        assert wrapper.content.spacing == 14
+        assert wrapper.content.horizontal_alignment == ft.CrossAxisAlignment.CENTER
+    connection.close()
+
+
 def test_model_and_first_component_refresh_dependent_dropdown() -> None:
     view, connection = build_view()
     view.component_1.value = "benzene"
