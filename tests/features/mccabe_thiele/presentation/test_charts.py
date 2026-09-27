@@ -21,8 +21,9 @@ def test_mccabe_chart_contains_all_named_series_and_tooltips(mccabe_result) -> N
     chart = _chart(screenshot)
 
     names = [series.data for series in chart.data_series]
-    for expected in ("Equilibrio", "Diagonal", "q-line", "Rmin", "LOZE", "LOZA"):
+    for expected in ("Equilibrio", "Diagonal", "LA", "Rmin", "LOZE", "LOZA"):
         assert expected in names
+    assert "q-line" not in names
     assert any(str(name).startswith("Etapa 1") for name in names)
     assert (chart.min_x, chart.max_x, chart.min_y, chart.max_y) == (0, 1, 0, 1)
     assert all(point.tooltip is not None for series in chart.data_series for point in series.points)

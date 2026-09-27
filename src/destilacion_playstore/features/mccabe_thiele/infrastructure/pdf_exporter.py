@@ -5,6 +5,7 @@ from fpdf import FPDF
 from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.features.mccabe_thiele.domain.models import McCabeThieleResult
 from destilacion_playstore.features.mccabe_thiele.presentation.chart_data import build_chart_data
+from destilacion_playstore.features.mccabe_thiele.presentation.procedure import format_stage_section
 
 
 MARGIN = 15
@@ -105,7 +106,7 @@ def _write_stage_table(pdf: FPDF, result: McCabeThieleResult) -> None:
         if pdf.will_page_break(7):
             pdf.add_page()
             _table_header(pdf, headers, widths)
-        values = (str(step.stage_number), step.section, f"{step.start_x:.5f}", f"{step.start_y:.5f}", f"{step.equilibrium_x:.5f}", f"{step.operating_y:.5f}", step.operating_line, f"{step.residual:.1e}")
+        values = (str(step.stage_number), format_stage_section(step.section), f"{step.start_x:.5f}", f"{step.start_y:.5f}", f"{step.equilibrium_x:.5f}", f"{step.operating_y:.5f}", step.operating_line, f"{step.residual:.1e}")
         pdf.set_x(MARGIN)
         for value, width in zip(values, widths, strict=True):
             pdf.cell(width, 7, _latin1(value), border=1, align="C")
@@ -117,6 +118,8 @@ def _write_mccabe_chart(pdf: FPDF, result: McCabeThieleResult) -> None:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "Diagrama McCabe-Thiele", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=8)
+    pdf.cell(0, 5, "Morado: LA (linea de alimentacion)", new_x="LMARGIN", new_y="NEXT")
     _draw_axes(pdf, "x_A [-]", "y_A [-]", 0, 1)
     for points, color in (
         (data.equilibrium, (32, 201, 210)), (data.diagonal, (23, 50, 64)),

@@ -1,6 +1,40 @@
 from destilacion_playstore.features.mccabe_thiele.domain.models import McCabeThieleResult
 
 
+STAGE_SECTION_LABELS = {
+    "rectification": "Rectificación",
+    "feed_transition": "Transición de alimentación",
+    "stripping": "Agotamiento",
+}
+
+
+def format_stage_section(section: str) -> str:
+    return STAGE_SECTION_LABELS.get(section, section)
+
+
+def _line_equation(name: str, slope: float | None, intercept: float | None, vertical_x: float | None = None) -> str:
+    if vertical_x is not None:
+        return f"**{name}:** $x = {vertical_x:.5f}$"
+    sign = "+" if intercept is not None and intercept >= 0 else "-"
+    return f"**{name}:** $y = {slope:.5f}x {sign} {abs(intercept or 0.0):.5f}$"
+
+
+def build_operating_lines_markdown(result: McCabeThieleResult) -> str:
+    lines = result.operating_lines
+    return "  \n".join(
+        (
+            _line_equation("LOZE", lines.rectifying.slope, lines.rectifying.intercept),
+            _line_equation("LOZA", lines.stripping.slope, lines.stripping.intercept),
+            _line_equation(
+                "LA",
+                lines.feed_line.slope,
+                lines.feed_line.intercept,
+                lines.feed_line.vertical_x,
+            ),
+        )
+    )
+
+
 def build_procedure(result: McCabeThieleResult) -> str:
     first = result.stages[0]
     return f"""## Modelo de equilibrio

@@ -16,6 +16,20 @@ def test_chart_data_contains_all_mccabe_series(mccabe_result) -> None:
     assert len(data.stage_segments) == 2 * mccabe_result.net
 
 
+def test_feed_line_is_bounded_by_feed_point_and_operating_intersection(mccabe_result) -> None:
+    data = build_chart_data(mccabe_result)
+
+    assert (data.feed_line[0].x, data.feed_line[0].y) == pytest.approx(
+        (mccabe_result.inputs.feed_z_a, mccabe_result.inputs.feed_z_a)
+    )
+    assert (data.feed_line[1].x, data.feed_line[1].y) == pytest.approx(
+        (
+            mccabe_result.operating_lines.intersection_x,
+            mccabe_result.operating_lines.intersection_y,
+        )
+    )
+
+
 def test_temperature_series_are_sorted_independently_without_mutation(mccabe_result) -> None:
     original = mccabe_result.equilibrium_points
     data = build_chart_data(mccabe_result)

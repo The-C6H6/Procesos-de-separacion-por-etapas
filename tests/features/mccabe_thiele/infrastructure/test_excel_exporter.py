@@ -46,3 +46,17 @@ def test_txy_helpers_are_independently_ordered_without_changing_table(mccabe_res
     assert liquid == pytest.approx(sorted(point.x_a for point in mccabe_result.equilibrium_points))
     assert vapor == pytest.approx(sorted(point.y_a for point in mccabe_result.equilibrium_points))
     assert table_x == pytest.approx([point.x_a for point in mccabe_result.equilibrium_points])
+
+
+def test_workbook_uses_la_and_spanish_stage_sections(mccabe_result) -> None:
+    workbook = load_workbook(BytesIO(export_excel(mccabe_result)), data_only=False)
+    equilibrium = workbook["Equilibrio"]
+    stages = workbook["Etapas"]
+
+    helper_headers = [cell.value for cell in equilibrium[1] if cell.value]
+    visible_sections = [stages.cell(row, 2).value for row in range(2, len(mccabe_result.stages) + 2)]
+    assert "LA x" in helper_headers
+    assert not any("q-line" in str(value) for value in helper_headers)
+    assert "Rectificación" in visible_sections
+    assert "Transición de alimentación" in visible_sections
+    assert "Agotamiento" in visible_sections

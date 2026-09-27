@@ -127,6 +127,8 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
         "Rmin", "Rop", "q", "NET", "NPT", "Plato alim.", "D", "W"
     }
     assert all(card.border_radius == 14 for card in view.summary_cards)
+    assert isinstance(view.summary_equations, ft.Markdown)
+    assert "**LOZE:**" in view.summary_equations.value
     assert view.equilibrium_table.rows
     assert view.stage_table.rows
     connection.close()
@@ -150,8 +152,25 @@ def test_result_tables_expand_to_the_available_width() -> None:
     view.calculate()
 
     assert view.equilibrium_table.expand is True
-    assert view.stage_table.expand is True
     assert all(wrapper.expand is True for wrapper in view.table_wrappers)
+    assert view.stage_table.width >= 1000
+    assert isinstance(view.stage_scroll.scroll, ft.Scrollbar)
+    assert view.stage_scroll.scroll.thumb_visibility is True
+    assert view.stage_scroll.scroll.orientation == ft.ScrollbarOrientation.BOTTOM
+    connection.close()
+
+
+def test_stage_table_translates_sections_to_spanish() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    view.calculate()
+
+    visible_sections = [row.cells[1].content.value for row in view.stage_table.rows]
+    assert "Rectificación" in visible_sections
+    assert "Transición de alimentación" in visible_sections
+    assert "Agotamiento" in visible_sections
+    assert "rectification" not in visible_sections
     connection.close()
 
 

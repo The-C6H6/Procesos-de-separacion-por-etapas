@@ -10,7 +10,7 @@ from destilacion_playstore.features.mccabe_thiele.domain.models import Equilibri
 
 from .chart_data import build_chart_data
 from .charts import build_expanded_chart_dialog, build_mccabe_chart, build_txy_chart
-from .procedure import build_procedure
+from .procedure import build_operating_lines_markdown, build_procedure, format_stage_section
 from .state import McCabeModuleState
 
 if TYPE_CHECKING:
@@ -151,6 +151,7 @@ class McCabeThieleView:
         )
         self.error_banner = ft.Text(color="#B3261E")
         self.summary_context = ft.Text("Completa las entradas y calcula el diseño.")
+        self.summary_equations = ft.Markdown("")
         self.summary_cards: tuple[ft.Container, ...] = ()
         self.summary = ft.Column(controls=[self.summary_context], spacing=12)
         self.equilibrium_table = ft.DataTable(columns=[], rows=[])
@@ -277,6 +278,7 @@ class McCabeThieleView:
             _summary_card("D", f"{result.distillate_flow_kmol_h:.3f} kmol/h", columns=6),
             _summary_card("W", f"{result.bottoms_flow_kmol_h:.3f} kmol/h", columns=6),
         )
+        self.summary_equations.value = build_operating_lines_markdown(result)
         self.summary.controls = [
             ft.Container(
                 bgcolor="#FFFFFF",
@@ -285,6 +287,12 @@ class McCabeThieleView:
                 content=self.summary_context,
             ),
             ft.ResponsiveRow(controls=list(self.summary_cards), spacing=10, run_spacing=10),
+            ft.Container(
+                bgcolor="#FFFFFF",
+                border_radius=14,
+                padding=14,
+                content=self.summary_equations,
+            ),
         ]
         self.equilibrium_table = ft.DataTable(
             expand=True,
@@ -292,13 +300,23 @@ class McCabeThieleView:
             rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(f"{point.x_a:.5f}")), ft.DataCell(ft.Text(f"{point.y_a:.5f}")), ft.DataCell(ft.Text(f"{point.temperature_c:.3f}"))]) for point in result.equilibrium_points],
         )
         self.stage_table = ft.DataTable(
-            expand=True,
+            width=1100,
             columns=[ft.DataColumn(ft.Text(value)) for value in ("Etapa", "Sección", "x inicio", "y inicio", "x equilibrio", "y operación", "Línea", "Residual")],
-            rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(step.section)), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
+            rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(str(step.stage_number))), ft.DataCell(ft.Text(format_stage_section(step.section))), ft.DataCell(ft.Text(f"{step.start_x:.5f}")), ft.DataCell(ft.Text(f"{step.start_y:.5f}")), ft.DataCell(ft.Text(f"{step.equilibrium_x:.5f}")), ft.DataCell(ft.Text(f"{step.operating_y:.5f}")), ft.DataCell(ft.Text(step.operating_line)), ft.DataCell(ft.Text(f"{step.residual:.2e}"))]) for step in result.stages],
+        )
+        self.stage_scroll = ft.Row(
+            controls=[self.stage_table],
+            expand=True,
+            scroll=ft.Scrollbar(
+                thumb_visibility=True,
+                track_visibility=True,
+                interactive=True,
+                orientation=ft.ScrollbarOrientation.BOTTOM,
+            ),
         )
         self.table_wrappers = (
             ft.Container(content=self.equilibrium_table, expand=True),
-            ft.Container(content=self.stage_table, expand=True),
+            ft.Container(content=self.stage_scroll, expand=True),
         )
         self.tab_view.controls = [
             ft.Column(controls=[self.summary], scroll=ft.ScrollMode.AUTO),

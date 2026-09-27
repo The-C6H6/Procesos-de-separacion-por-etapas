@@ -31,11 +31,13 @@ class McCabeChartData:
 
 
 def build_chart_data(result: McCabeThieleResult) -> McCabeChartData:
-    feed = result.operating_lines.feed_line
-    if feed.vertical_x is not None:
-        feed_points = (XYPoint(feed.vertical_x, 0.0), XYPoint(feed.vertical_x, 1.0))
-    else:
-        feed_points = (XYPoint(0.0, feed.y(0.0)), XYPoint(1.0, feed.y(1.0)))
+    feed_points = (
+        XYPoint(result.inputs.feed_z_a, result.inputs.feed_z_a),
+        XYPoint(
+            result.operating_lines.intersection_x,
+            result.operating_lines.intersection_y,
+        ),
+    )
     stages: list[StageSegment] = []
     for step in result.stages:
         stages.extend(

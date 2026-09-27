@@ -79,7 +79,7 @@ def build_mccabe_chart(
     series = [
         _series("Equilibrio", data.equilibrium, "#20C9D2", curved=True),
         _series("Diagonal", data.diagonal, GRAPHITE),
-        _series("q-line", data.feed_line, "#8C62C5"),
+        _series("LA", data.feed_line, "#8C62C5"),
         _series("Rmin", data.minimum_reflux, "#F0A33A"),
         _series("LOZE", data.rectifying, "#087CA4"),
         _series("LOZA", data.stripping, "#D36C52"),
@@ -115,7 +115,7 @@ def build_mccabe_chart(
                     (
                         ("#20C9D2", "Equilibrio"),
                         (GRAPHITE, "Diagonal"),
-                        ("#8C62C5", "q-line"),
+                        ("#8C62C5", "LA"),
                         ("#F0A33A", "Rmin"),
                         ("#087CA4", "LOZE"),
                         ("#D36C52", "LOZA"),

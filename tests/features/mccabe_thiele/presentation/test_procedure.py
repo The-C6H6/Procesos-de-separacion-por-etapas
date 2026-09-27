@@ -1,4 +1,5 @@
 from destilacion_playstore.features.mccabe_thiele.presentation.procedure import (
+    build_operating_lines_markdown,
     build_pdf_procedure,
     build_procedure,
 )
@@ -29,4 +30,13 @@ def test_pdf_procedure_is_plain_readable_text(mccabe_result) -> None:
 
     assert "Balance de materia" in procedure
     assert "\\frac" not in procedure
+
+
+def test_operating_line_summary_contains_loze_loza_and_la_equations(mccabe_result) -> None:
+    markdown = build_operating_lines_markdown(mccabe_result)
+
+    assert "**LOZE:**" in markdown
+    assert "**LOZA:**" in markdown
+    assert "**LA:**" in markdown
+    assert "$y =" in markdown or "$x =" in markdown
 

@@ -6,6 +6,7 @@ from openpyxl.styles import Font, PatternFill
 
 from destilacion_playstore.features.mccabe_thiele.domain.models import McCabeThieleResult, RefluxMode
 from destilacion_playstore.features.mccabe_thiele.presentation.chart_data import build_chart_data
+from destilacion_playstore.features.mccabe_thiele.presentation.procedure import format_stage_section
 
 
 def _series(chart, sheet, title: str, x_col: int, y_col: int, first: int, last: int, color: str) -> None:
@@ -71,7 +72,7 @@ def _write_stages(sheet, result: McCabeThieleResult) -> None:
     for column, header in enumerate(headers, 1):
         sheet.cell(1, column, header)
     for row, step in enumerate(result.stages, 2):
-        values = (step.stage_number, step.section, step.start_x, step.start_y, step.equilibrium_x, step.equilibrium_y, step.operating_y, step.operating_line, step.residual, step.is_feed_stage, step.is_final, step.is_reboiler)
+        values = (step.stage_number, format_stage_section(step.section), step.start_x, step.start_y, step.equilibrium_x, step.equilibrium_y, step.operating_y, step.operating_line, step.residual, step.is_feed_stage, step.is_final, step.is_reboiler)
         for column, value in enumerate(values, 1):
             sheet.cell(row, column, value)
 
@@ -81,7 +82,7 @@ def _write_charts(sheet, result: McCabeThieleResult, first: int, last: int) -> N
     next_col = 11
     series_specs = [
         ("Equilibrio", data.equilibrium, "20C9D2"), ("Diagonal", data.diagonal, "173240"),
-        ("q-line", data.feed_line, "F0A33A"), ("Rmin", data.minimum_reflux, "7A5CA6"),
+        ("LA", data.feed_line, "F0A33A"), ("Rmin", data.minimum_reflux, "7A5CA6"),
         ("LOZE", data.rectifying, "087CA4"), ("LOZA", data.stripping, "E53935"),
     ] + [(f"Etapa {segment.stage_number} {segment.orientation}", segment.points, "202020") for segment in data.stage_segments]
     ranges = []
