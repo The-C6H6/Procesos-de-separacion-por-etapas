@@ -19,6 +19,8 @@
 - Keep rejected candidates for audit but exclude them from effective selection.
 - Treat flow limits as open operational boundaries and require `Rop > Rmin_effective`.
 - Prove global operating-line feasibility immediately above the selected limit and at `Rop`.
+- Pass the solver's calculated `q` explicitly into minimum-reflux calculation; never infer it from LA.
+- Search global feasibility in bounded `u=R/(R+1)` space; do not introduce an arbitrary `R_MAX`.
 - Write and run each regression in red before changing its production behavior.
 - Presentation and exporters consume the stored result and never select `Rmin` again.
 - Store `L`, `V`, `L_bar`, and `V_bar`, but do not add visual cards for them in this task.
@@ -31,6 +33,7 @@
 - A nontrivial azeotrope at `xW`/`xD` blocks while pure-component equalities at global `0`/`1` do not; covered in Task 4.
 - Direct `Rop` only slightly above `Rmin` must produce positive flows or fail before line construction; covered in Task 4.
 - An algebraic flow bound without globally feasible lines must raise `NoPhysicalSeparationError`; covered in Task 3.
+- A boundary near total reflux must terminate by `u`/margin tolerances and distinguish finite feasibility from feasibility only at `u=1`; covered in Task 3.
 
 ---
 
@@ -103,7 +106,9 @@ def calculate_minimum_reflux(
     model: BinaryEquilibriumModel,
     inputs: McCabeInputs,
     feed_line: OperatingLine,
+    *,
     distillate_flow_kmol_h: float,
+    q: float,
 ) -> MinimumRefluxResult: ...
 
 def resolve_operating_reflux(
@@ -261,12 +266,18 @@ not yet wired into the solver. Do not commit partial behavior.
 - Modify: `tests/features/mccabe_thiele/domain/test_minimum_reflux.py`
 
 **Interfaces:**
-- Consumes: Task 2 raw candidates and the material-balance `D` supplied by the caller.
+- Consumes: Task 2 raw candidates, material-balance `D`, and the solver's
+  already calculated `q`, supplied explicitly by the caller.
 - Produces: `calculate_internal_flows(...)`, `calculate_reflux_flow_limits(...)`, `evaluate_operating_geometry(...)`, and `calculate_minimum_reflux(...)`.
 
 - [ ] **Step 1: Write failing internal-flow tests**
 
-Assert all four flows for the diagnosed values, all four reflux bounds, `D<=0` rejection, `q≈0`, `q<0`, and `q>1`. Assert the 2-propanol regression flow limit is approximately `0.6739095111` and is attributed to stripping vapor.
+Assert all four flows for the diagnosed values, all four reflux bounds, `D<=0`
+rejection, nonfinite `q` rejection, `q≈0`, `q<0`, and `q>1`. Add
+`test_calculate_minimum_reflux_uses_supplied_q_without_reconstructing_it` with
+a deliberately unrelated LA slope; assert the flow limits use the explicit
+`q`. Assert the 2-propanol regression flow limit is approximately
+`0.6739095111` and is attributed to stripping vapor.
 
 - [ ] **Step 2: Run flow tests and verify red**
 
@@ -310,7 +321,16 @@ boundary, an incomplete candidate set whose provisional maximum remains
 geometrically infeasible, a higher global-geometry boundary that restores
 feasibility, and a case where no feasible operating geometry exists at any
 searched reflux. The last case must raise `NoPhysicalSeparationError`, not
-`RootNotBracketedError`.
+`RootNotBracketedError`. Add regressions that:
+
+- `test_global_geometry_search_converges_near_total_reflux_in_u` locates a
+  finite boundary very near total reflux without any `R_MAX`;
+- `test_global_geometry_search_stops_at_u_or_margin_tolerance` proves the
+  bracket terminates at `GEOMETRY_U_TOL` or `GEOMETRY_MARGIN_TOL`;
+- `test_global_geometry_rejects_infeasible_total_reflux_limit` raises
+  `NoPhysicalSeparationError` when geometry is infeasible at `u=1`;
+- `test_global_geometry_rejects_total_reflux_only_solution` raises the same
+  error when only `u=1` is feasible and no finite `u<1` satisfies geometry.
 
 - [ ] **Step 9: Run global-geometry tests and verify red**
 
@@ -321,10 +341,13 @@ Expected: FAIL because global feasibility probing/search is missing.
 - [ ] **Step 10: Implement geometry assessment and final selection**
 
 Evaluate the equilibrium margins over both active sections with adaptive local
-refinement. Probe immediately above the provisional open limit; when needed,
-expand and scan reflux space for the lowest feasible boundary. Add
-`global_operating_geometry` as a controlling constraint when it is higher,
-then construct `minimum_line` from the final effective value.
+refinement. Transform the provisional bound using `u=R/(R+1)`, probe above it,
+and advance with `u_next=u+(1-u)/2`. Refine the lowest finite transition until
+the `u`-width or margin tolerance is met. Evaluate the limiting geometry
+directly at `u=1` when `1-u <= GEOMETRY_U_TOL`; do not define `R_MAX` or
+convert `u=1` back to reflux. Add `global_operating_geometry` as a controlling
+constraint when a higher finite boundary is found, then construct
+`minimum_line` from the final effective value.
 
 - [ ] **Step 11: Run all minimum-reflux tests**
 
@@ -393,7 +416,8 @@ Expected: FAIL because orchestration still uses the combined reflux result and l
 - [ ] **Step 6: Implement corrected orchestration**
 
 Use this exact order: validate → balance → feed → azeotrope → LA → minimum
-reflux with supplied `D` and the just-above-bound global feasibility search →
+reflux with supplied `D`, explicit previously calculated `q`, and the bounded
+`u` global-feasibility search →
 operating reflux → operating flows → flow positivity → global geometry at
 `Rop` → operating lines → stages. Remove the duplicate azeotropic check from
 `step_stages()` only after the solver-order regression protects it.
@@ -613,7 +637,7 @@ Report: original root cause, implemented strategy, pinch/tangency/flow/effective
 4. adaptive tangencies and one-sided derivatives
 5. internal-flow algebraic limits
 6. candidate lifecycle and classification
-7. global operating-geometry feasibility boundary
+7. bounded-u global operating-geometry feasibility boundary
 8. effective physical selection or explicit no-solution error
 9. operating reflux, zero-minimum handling, and operating flows
 10. early closed-interval azeotropic validation
@@ -630,7 +654,7 @@ inputs
   ↓
 global material balance
   ↓
-q
+q calculated once and passed explicitly
   ↓
 azeotropic barrier
   ↓
@@ -642,7 +666,7 @@ physical validation and classification
   ↓
 physically applicable constraints
   ↓
-global geometry immediately above greatest bound
+bounded-u global geometry immediately above greatest bound
   ↓
 lowest globally feasible boundary or explicit no-solution error
   ↓

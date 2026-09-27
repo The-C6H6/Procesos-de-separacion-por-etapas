@@ -259,7 +259,9 @@ calculate_minimum_reflux(
     model: BinaryEquilibriumModel,
     inputs: McCabeInputs,
     feed_line: OperatingLine,
+    *,
     distillate_flow_kmol_h: float,
+    q: float,
 ) -> MinimumRefluxResult
 
 resolve_operating_reflux(
@@ -274,9 +276,12 @@ build_operating_lines(
 ) -> OperatingLines
 ```
 
-`calculate_minimum_reflux()` receives the existing material-balance result. It
-must validate `D > 0` and never recompute `D`, `W`, component properties, or
-feed thermodynamics.
+`calculate_minimum_reflux()` receives the existing material-balance result and
+the feed quality already calculated by the solver. It must validate finite
+`q` and `D > 0`, and never reconstruct `q` from the LA slope or recalculate
+the feed condition. It also never recomputes `D`, `W`, component properties,
+or feed thermodynamics. The keyword-only scalar arguments prevent accidental
+swapping of `D` and `q` at call sites.
 
 ## Numerical Tolerances
 
@@ -294,7 +299,9 @@ DIAGONAL_TOL = 1e-6
 DERIVATIVE_STEP = 1e-5
 ADAPTIVE_INITIAL_INTERVALS = 64
 ADAPTIVE_MAX_DEPTH = 8
-GEOMETRY_PROBE_RELATIVE = 1e-5
+GEOMETRY_U_TOL = 1e-9
+GEOMETRY_MARGIN_TOL = 1e-8
+GEOMETRY_U_PROBE_RELATIVE = 1e-5
 ```
 
 Existing behavior that relies on `GENERAL_TOL` or `REFLUX_TOL` keeps those
@@ -422,21 +429,46 @@ degenerate denominator, and LOZE/LOZA on the physically usable side of the
 equilibrium curve throughout their active intervals. Margin minima are found
 with adaptive interval refinement rather than only a fixed plotting grid.
 
-After collecting discovered applicable bounds, evaluate geometry immediately
-above the open limit:
+The feasibility-boundary search uses the bounded rectifying-line parameter:
 
 ```text
-R_probe = R_bound + max(
-    REFLUX_TOL,
-    GEOMETRY_PROBE_RELATIVE * max(1, R_bound),
+u = R / (R + 1),       0 <= u < 1
+R = u / (1 - u)
+```
+
+Here `u` is also the LOZE slope and `u -> 1` is the total-reflux limit. The
+search evaluates operating geometry directly from `u`, so it never needs an
+arbitrary `R_MAX` and does not overflow by converting near-total-reflux probes
+to very large `R` values.
+
+After collecting discovered applicable bounds, convert the greatest bound to
+`u_bound` and probe immediately above the open limit:
+
+```text
+u_probe = min(
+    1 - GEOMETRY_U_TOL,
+    u_bound + max(
+        GEOMETRY_U_TOL,
+        GEOMETRY_U_PROBE_RELATIVE * (1 - u_bound),
+    ),
 )
 ```
 
-If `R_probe` is infeasible, expand the reflux interval upward, adaptively scan
-all feasibility transitions, and refine the lowest feasible boundary. Add
-that boundary as a `global_operating_geometry` constraint before selecting the
-effective minimum. If no feasible reflux can be found, the separation is
-physically infeasible even though algebraic flow bounds exist.
+The probe remains strictly below `1`. If clamping makes
+`u_probe <= u_bound`, enter the total-reflux terminal branch directly. If a
+finite probe is infeasible, advance toward total reflux with the dyadic
+sequence `u_next = u + (1-u)/2`, while adaptive subdivision checks the
+continuous feasibility margin for earlier transitions.
+Once an infeasible/feasible bracket is found, refine the lowest transition
+until either its width is at most `GEOMETRY_U_TOL` or the absolute feasibility
+margin is at most `GEOMETRY_MARGIN_TOL`.
+
+The search has an explicit terminal condition when `1-u <= GEOMETRY_U_TOL`.
+At that point it evaluates the limiting geometry at `u=1` without converting
+it to `R`. If the limit is infeasible, or feasibility exists only at `u=1`
+without any finite feasible bracket, the requested finite-reflux separation
+raises `NoPhysicalSeparationError`. Add a refined finite boundary as a
+`global_operating_geometry` constraint before selecting the effective minimum.
 
 Repeat the same global assessment at the resolved `Rop`, including strict
 positive-flow checks. A missed geometric candidate can therefore neither
@@ -449,11 +481,13 @@ Selection occurs only after classification:
 1. collect `r_min_flow`;
 2. collect `R` from applicable feed-pinch candidates;
 3. collect `R` from applicable rectifying and stripping tangencies;
-4. probe global geometry immediately above the greatest discovered bound;
+4. transform the greatest discovered bound to `u=R/(R+1)` and probe global
+   geometry immediately above it;
 5. discover and include the global-geometry feasibility boundary when the
    initial probe is infeasible;
-6. fail with `NoPhysicalSeparationError` when no geometrically feasible
-   reflux can be found, even if algebraic flow limits exist;
+6. fail with `NoPhysicalSeparationError` when no finite geometrically feasible
+   reflux can be found before the `u=1` total-reflux limit, even if algebraic
+   flow limits exist;
 7. choose the greatest physically applicable bound within `REFLUX_TOL`;
 8. record its `MinimumRefluxConstraint` using stable tie handling;
 9. report the greatest finite discovered feed-pinch value as `r_min_pinch` and
@@ -583,7 +617,12 @@ Tests assert physical outcomes rather than copying implementation formulas:
     tolerance; exact floating-point equality is not required;
 21. previously valid ideal and nonideal integrations remain valid;
 22. the real SQLite regression produces approximately the diagnosed values,
-    positive flows at `Rop`, and newly measured stage/feed-stage results.
+    positive flows at `Rop`, and newly measured stage/feed-stage results;
+23. `calculate_minimum_reflux()` uses the caller-supplied `q` even when an LA
+    test double has an unrelated slope, and rejects nonfinite `q`;
+24. the global-feasibility search finds a finite boundary near `u=1`, stops at
+    its `u`/margin tolerances, and rejects both an infeasible total-reflux
+    limit and a solution attainable only at `u=1`.
 
 ## Risks
 
@@ -592,6 +631,12 @@ Tests assert physical outcomes rather than copying implementation formulas:
 - Adaptive discovery still operates on a black-box equilibrium function; the
   independent global-geometry search prevents an incomplete candidate set
   from being treated as proof of minimum feasibility.
+- An unbounded search in `R` could hang or require an arbitrary cap; the
+  bounded `u` transform and explicit total-reflux terminal evaluation avoid
+  both failure modes.
+- Reconstructing `q` from LA would couple flow physics to presentation of a
+  geometric line; minimum-reflux calculation accepts the solver's stored `q`
+  explicitly instead.
 - Nonmonotonic equilibrium can expose existing stage-inversion assumptions;
   failures must not be hidden inside the `Rmin` correction.
 - Open flow limits are degenerate at equality; only `Rop` may be used to build
