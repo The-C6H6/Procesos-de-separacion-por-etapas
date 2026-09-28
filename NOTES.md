@@ -92,6 +92,10 @@
 - Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
   are numeric; direct algebra uses formulas; McCabe and T-x-y are native
   scatter charts. PDF renders both charts as vectors.
+- McCabe feed results retain an immutable thermodynamic audit with the weighted
+  heat capacities, latent heat, and two-phase enthalpy intermediates used by
+  the solver. The procedure builder formats this stored audit and the existing
+  reflux, operating-flow, line, and stage results without recalculating them.
 - McCabe--Thiele stores minimum reflux, operating reflux, and operating
   internal flows as separate immutable results. Presentation and exporters
   consume the stored effective values and never select `Rmin` independently.

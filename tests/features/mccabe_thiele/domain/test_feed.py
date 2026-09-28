@@ -181,3 +181,50 @@ def test_feed_condition_q_matches_thermal_state(inputs, ideal_system, location, 
         assert condition.q == pytest.approx(0.0)
     else:
         assert condition.q < 0.0
+
+
+def test_feed_condition_retains_weighted_thermodynamic_audit(inputs, ideal_system) -> None:
+    model, thermo_a, thermo_b = ideal_system
+    actual = replace(
+        inputs,
+        feed_temperature_c=model.bubble_temperature(inputs.feed_z_a) - 5.0,
+    )
+
+    condition = calculate_feed_condition(actual, model, thermo_a, thermo_b)
+
+    assert condition.audit.cp_liquid_feed_kj_kmol_k == pytest.approx(147.5)
+    assert condition.audit.cp_vapor_feed_kj_kmol_k == pytest.approx(92.5)
+    assert condition.audit.latent_heat_feed_kj_kmol == pytest.approx(31_950.0)
+    assert condition.audit.flash_cp_liquid_kj_kmol_k is None
+    assert condition.audit.flash_cp_vapor_kj_kmol_k is None
+    assert condition.audit.flash_latent_heat_kj_kmol is None
+    assert condition.audit.flash_liquid_enthalpy_kj_kmol is None
+    assert condition.audit.flash_vapor_enthalpy_kj_kmol is None
+
+
+def test_two_phase_feed_retains_flash_enthalpy_audit(inputs, ideal_system) -> None:
+    model, thermo_a, thermo_b = ideal_system
+    temperature_c = (
+        model.bubble_temperature(inputs.feed_z_a)
+        + model.dew_temperature(inputs.feed_z_a)
+    ) / 2.0
+
+    condition = calculate_feed_condition(
+        replace(inputs, feed_temperature_c=temperature_c),
+        model,
+        thermo_a,
+        thermo_b,
+    )
+
+    audit = condition.audit
+    assert condition.flash is not None
+    assert audit.flash_cp_liquid_kj_kmol_k is not None
+    assert audit.flash_cp_vapor_kj_kmol_k is not None
+    assert audit.flash_latent_heat_kj_kmol is not None
+    assert audit.flash_liquid_enthalpy_kj_kmol is not None
+    assert audit.flash_vapor_enthalpy_kj_kmol is not None
+    assert condition.hf_kj_kmol == pytest.approx(
+        (1.0 - condition.flash.vapor_fraction)
+        * audit.flash_liquid_enthalpy_kj_kmol
+        + condition.flash.vapor_fraction * audit.flash_vapor_enthalpy_kj_kmol
+    )

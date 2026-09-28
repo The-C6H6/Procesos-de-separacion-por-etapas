@@ -6,7 +6,13 @@ from destilacion_playstore.core.exceptions import FlashConvergenceError
 from destilacion_playstore.domain.components.models import ThermophysicalProperties
 
 from .equilibrium import BinaryEquilibriumModel
-from .models import FeedCondition, FlashResult, McCabeInputs, ThermalState
+from .models import (
+    FeedCondition,
+    FeedThermodynamicAudit,
+    FlashResult,
+    McCabeInputs,
+    ThermalState,
+)
 
 GENERAL_TOL = 1e-6
 COMPOSITION_TOL = 1e-8
@@ -139,6 +145,11 @@ def calculate_feed_condition(
         raise FlashConvergenceError("Las entalpías de referencia son degeneradas")
 
     flash = None
+    flash_cp_liquid = None
+    flash_cp_vapor = None
+    flash_latent_heat = None
+    flash_liquid_enthalpy = None
+    flash_vapor_enthalpy = None
     if state is ThermalState.SUBCOOLED_LIQUID:
         hf = cp_liquid * inputs.feed_temperature_c
     elif state is ThermalState.SATURATED_LIQUID:
@@ -157,6 +168,11 @@ def calculate_feed_condition(
         h_l = cp_l * inputs.feed_temperature_c
         h_v = cp_v * inputs.feed_temperature_c + latent_vapor
         hf = (1.0 - flash.vapor_fraction) * h_l + flash.vapor_fraction * h_v
+        flash_cp_liquid = cp_l
+        flash_cp_vapor = cp_v
+        flash_latent_heat = latent_vapor
+        flash_liquid_enthalpy = h_l
+        flash_vapor_enthalpy = h_v
     elif state is ThermalState.SATURATED_VAPOR:
         hf = hvf
     else:
@@ -170,5 +186,15 @@ def calculate_feed_condition(
         hvf_kj_kmol=hvf,
         hf_kj_kmol=hf,
         q=(hvf - hf) / denominator,
+        audit=FeedThermodynamicAudit(
+            cp_liquid_feed_kj_kmol_k=cp_liquid,
+            cp_vapor_feed_kj_kmol_k=cp_vapor,
+            latent_heat_feed_kj_kmol=latent_feed,
+            flash_cp_liquid_kj_kmol_k=flash_cp_liquid,
+            flash_cp_vapor_kj_kmol_k=flash_cp_vapor,
+            flash_latent_heat_kj_kmol=flash_latent_heat,
+            flash_liquid_enthalpy_kj_kmol=flash_liquid_enthalpy,
+            flash_vapor_enthalpy_kj_kmol=flash_vapor_enthalpy,
+        ),
         flash=flash,
     )

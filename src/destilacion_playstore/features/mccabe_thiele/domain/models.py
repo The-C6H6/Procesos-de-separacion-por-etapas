@@ -99,6 +99,18 @@ class FlashResult:
 
 
 @dataclass(frozen=True, slots=True)
+class FeedThermodynamicAudit:
+    cp_liquid_feed_kj_kmol_k: float
+    cp_vapor_feed_kj_kmol_k: float
+    latent_heat_feed_kj_kmol: float
+    flash_cp_liquid_kj_kmol_k: float | None = None
+    flash_cp_vapor_kj_kmol_k: float | None = None
+    flash_latent_heat_kj_kmol: float | None = None
+    flash_liquid_enthalpy_kj_kmol: float | None = None
+    flash_vapor_enthalpy_kj_kmol: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FeedCondition:
     bubble_temperature_c: float
     dew_temperature_c: float
@@ -107,6 +119,7 @@ class FeedCondition:
     hvf_kj_kmol: float
     hf_kj_kmol: float
     q: float
+    audit: FeedThermodynamicAudit
     flash: FlashResult | None = None
 
 
