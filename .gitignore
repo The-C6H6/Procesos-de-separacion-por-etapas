@@ -5,6 +5,8 @@ build/
 dist/
 wheels/
 *.egg-info
+.tmp/*
+.playwright-mcp/
 
 # Virtual environments
 .venv
@@ -13,3 +15,4 @@ wheels/
 # Local Superpowers working files
 .superpowers/
 .worktrees/
+
