@@ -43,6 +43,26 @@ def test_pdf_draws_complete_mccabe_and_txy_series(monkeypatch, mccabe_result) ->
     assert len(drawn) >= 9
 
 
+def test_pdf_omits_redundant_feed_line_color_caption(monkeypatch, mccabe_result) -> None:
+    written_text: list[str] = []
+    original = pdf_exporter.FPDF.cell
+
+    def capture(pdf, *args, **kwargs):
+        text = kwargs.get("text")
+        if text is None and len(args) >= 3:
+            text = args[2]
+        if isinstance(text, str):
+            written_text.append(text)
+        return original(pdf, *args, **kwargs)
+
+    monkeypatch.setattr(pdf_exporter.FPDF, "cell", capture)
+
+    export_pdf(mccabe_result, build_pdf_procedure(mccabe_result))
+
+    assert "Diagrama McCabe-Thiele" in written_text
+    assert "Morado: LA (linea de alimentacion)" not in written_text
+
+
 def test_pdf_writes_equilibrium_and_auditable_stage_rows(monkeypatch, mccabe_result) -> None:
     equilibrium_rows = []
     stage_rows = []

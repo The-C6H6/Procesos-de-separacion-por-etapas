@@ -118,8 +118,6 @@ def _write_mccabe_chart(pdf: FPDF, result: McCabeThieleResult) -> None:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "Diagrama McCabe-Thiele", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", size=8)
-    pdf.cell(0, 5, "Morado: LA (linea de alimentacion)", new_x="LMARGIN", new_y="NEXT")
     _draw_axes(pdf, "x_A [-]", "y_A [-]", 0, 1)
     for points, color in (
         (data.equilibrium, (32, 201, 210)), (data.diagonal, (23, 50, 64)),
