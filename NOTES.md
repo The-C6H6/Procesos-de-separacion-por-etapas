@@ -92,6 +92,11 @@
 - Phase 4 Excel follows the Phase 3 hybrid rule: root, flash, and stage outputs
   are numeric; direct algebra uses formulas; McCabe and T-x-y are native
   scatter charts. PDF renders both charts as vectors.
+- McCabe calculation feedback uses a Flet 1.0 synchronous generator event
+  handler: its first `yield` flushes the loading state before the existing
+  solver runs. Do not move the injected use case through `asyncio.to_thread()`;
+  its read-only SQLite connection is thread-affine. The handler locks inputs
+  and duplicate execution, then restores all UI state in `finally`.
 - McCabe feed results retain an immutable thermodynamic audit with the weighted
   heat capacities, latent heat, and two-phase enthalpy intermediates used by
   the solver. The procedure builder formats this stored audit and the existing
