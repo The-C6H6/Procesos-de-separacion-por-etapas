@@ -99,6 +99,7 @@ def _write_charts(sheet, result: McCabeThieleResult, first: int, last: int) -> N
     mccabe.title = "McCabe-Thiele"
     mccabe.x_axis.title = "x_A [-]"
     mccabe.y_axis.title = "y_A [-]"
+    mccabe.visible_cells_only = False
     for spec in ranges:
         _series(mccabe, sheet, *spec)
     sheet.add_chart(mccabe, "K4")

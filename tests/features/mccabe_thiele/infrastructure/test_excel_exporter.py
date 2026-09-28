@@ -34,6 +34,15 @@ def test_workbook_contains_exactly_two_native_scatter_charts(mccabe_result) -> N
     assert all(series.marker.symbol == "circle" for chart in charts for series in chart.series)
 
 
+def test_xy_chart_includes_its_hidden_helper_columns(mccabe_result) -> None:
+    workbook = load_workbook(BytesIO(export_excel(mccabe_result)), data_only=False)
+    sheet = workbook["Equilibrio"]
+    xy_chart = sheet._charts[0]
+
+    assert sheet.column_dimensions["K"].hidden is True
+    assert xy_chart.visible_cells_only is False
+
+
 def test_txy_helpers_are_independently_ordered_without_changing_table(mccabe_result) -> None:
     workbook = load_workbook(BytesIO(export_excel(mccabe_result)), data_only=False)
     sheet = workbook["Equilibrio"]
