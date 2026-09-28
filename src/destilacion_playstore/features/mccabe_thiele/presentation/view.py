@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -6,7 +6,12 @@ import flet as ft
 from destilacion_playstore.core.exceptions import ExportError
 from destilacion_playstore.core.theme import LAB_PAPER, MIDNIGHT_COLUMN, PROCESS_BLUE
 from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import CalculateMcCabeThiele
-from destilacion_playstore.features.mccabe_thiele.domain.models import EquilibriumKind, McCabeInputs, RefluxMode
+from destilacion_playstore.features.mccabe_thiele.domain.models import (
+    EquilibriumKind,
+    McCabeInputs,
+    McCabeThieleResult,
+    RefluxMode,
+)
 
 from .chart_data import build_chart_data
 from .charts import build_expanded_chart_dialog, build_mccabe_chart, build_txy_chart
@@ -147,7 +152,17 @@ class McCabeThieleView:
             "Calcular McCabe–Thiele",
             bgcolor=PROCESS_BLUE,
             color="#FFFFFF",
-            on_click=lambda _: self.calculate(),
+            on_click=self.calculate,
+        )
+        self.loading_ring = ft.ProgressRing(width=22, height=22, stroke_width=2)
+        self.loading_status = ft.Row(
+            alignment=ft.MainAxisAlignment.CENTER,
+            spacing=10,
+            visible=False,
+            controls=[
+                self.loading_ring,
+                ft.Text("Realizando c\u00e1lculos..."),
+            ],
         )
         self.error_banner = ft.Text(color="#B3261E")
         self.summary_context = ft.Text("Completa las entradas y calcula el diseño.")
@@ -187,6 +202,7 @@ class McCabeThieleView:
                     ),
                     *self.input_sections,
                     self.calculate_button,
+                    self.loading_status,
                     self.error_banner,
                     self.tabs,
                     self.procedure,
@@ -254,15 +270,48 @@ class McCabeThieleView:
             self.state.is_stale = self.state.result is not None
         self._sync_export_buttons()
 
-    def calculate(self) -> None:
+    def calculate(self, _=None) -> Iterator[None]:
+        if self.state.is_calculating:
+            return
+
+        input_disabled_states = tuple(
+            control.disabled for control in self.input_controls
+        )
+        original_button_content = self.calculate_button.content
+        self.state.is_calculating = True
+        self.calculate_button.disabled = True
+        self.calculate_button.content = "Calculando..."
+        self.loading_status.visible = True
+        for control in self.input_controls:
+            control.disabled = True
         self.error_banner.value = ""
+        yield
+
         try:
             inputs = self._inputs()
             result = self._use_case.execute(inputs)
         except (ValueError, LookupError) as error:
             self.error_banner.value = str(error)
+        else:
+            self._render_result(inputs, result)
+        finally:
+            self.state.is_calculating = False
+            self.calculate_button.disabled = False
+            self.calculate_button.content = original_button_content
+            self.loading_status.visible = False
+            for control, was_disabled in zip(
+                self.input_controls,
+                input_disabled_states,
+                strict=True,
+            ):
+                control.disabled = was_disabled
             self._sync_export_buttons()
-            return
+
+    def _render_result(
+        self,
+        inputs: McCabeInputs,
+        result: McCabeThieleResult,
+    ) -> None:
         self.state.accept_result(inputs, result)
         self.chart_data = build_chart_data(result)
         self.summary_context.value = (

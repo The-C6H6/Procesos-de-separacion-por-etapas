@@ -1,6 +1,8 @@
 from dataclasses import replace
+from threading import Event
 
 import flet as ft
+import pytest
 
 from destilacion_playstore.features.mccabe_thiele.application.calculate_mccabe_thiele import CalculateMcCabeThiele
 from destilacion_playstore.features.mccabe_thiele.domain.models import InternalFlows
@@ -36,6 +38,24 @@ def configure_valid(view) -> None:
     view.distillate_x.value = "0.9"
     view.bottoms_x.value = "0.1"
     view.reflux_value.value = "1.5"
+
+
+def run_calculation(view) -> None:
+    for _ in view.calculate():
+        pass
+
+
+class BlockingExecute:
+    def __init__(self, result) -> None:
+        self.result = result
+        self.calls = 0
+        self.release = Event()
+
+    def __call__(self, _inputs):
+        self.calls += 1
+        if not self.release.wait(timeout=2):
+            raise TimeoutError("The controlled calculation was not released")
+        return self.result
 
 
 def test_view_has_three_input_sections_and_one_calculate_button() -> None:
@@ -119,7 +139,7 @@ def test_successful_calculation_builds_four_tabs_and_summary() -> None:
     view, connection = build_view()
     configure_valid(view)
 
-    view.calculate()
+    run_calculation(view)
 
     assert view.state.result is not None
     assert [tab.label for tab in view.tab_bar.tabs] == ["Resumen", "McCabe", "T-x-y", "Tabla"]
@@ -153,7 +173,7 @@ def test_summary_displays_stored_operating_internal_flows() -> None:
         internal_flows_at_operating_reflux=stored_flows,
     )
 
-    view.calculate()
+    run_calculation(view)
 
     assert view.summary_internal_flows.controls[0].value == "Flujos internos"
     cards = view.summary_internal_flow_cards
@@ -179,7 +199,7 @@ def test_result_tab_view_has_bounded_height_and_scrollable_pages() -> None:
     view, connection = build_view()
     configure_valid(view)
 
-    view.calculate()
+    run_calculation(view)
 
     assert view.tab_view.height == 620
     assert all(page.scroll == ft.ScrollMode.AUTO for page in view.tab_view.controls)
@@ -190,7 +210,7 @@ def test_result_tables_expand_to_the_available_width() -> None:
     view, connection = build_view()
     configure_valid(view)
 
-    view.calculate()
+    run_calculation(view)
 
     assert view.equilibrium_table.expand is True
     assert all(wrapper.expand is True for wrapper in view.table_wrappers)
@@ -205,7 +225,7 @@ def test_stage_table_shows_only_equilibrium_compositions() -> None:
     view, connection = build_view()
     configure_valid(view)
 
-    view.calculate()
+    run_calculation(view)
 
     assert [column.label.value for column in view.stage_table.columns] == [
         "Etapa",
@@ -229,7 +249,7 @@ def test_invalid_numeric_text_is_controlled_and_disables_exports() -> None:
     configure_valid(view)
     view.pressure.value = "101,325"
 
-    view.calculate()
+    run_calculation(view)
 
     assert view.error_banner.value
     assert not view.state.can_export
@@ -241,7 +261,7 @@ def test_invalid_numeric_text_is_controlled_and_disables_exports() -> None:
 def test_changing_input_marks_result_stale() -> None:
     view, connection = build_view()
     configure_valid(view)
-    view.calculate()
+    run_calculation(view)
     view.pressure.value = "90"
     view.inputs_changed()
 
@@ -253,10 +273,85 @@ def test_changing_input_marks_result_stale() -> None:
 def test_expanded_dialog_uses_current_chart_data() -> None:
     view, connection = build_view()
     configure_valid(view)
-    view.calculate()
+    run_calculation(view)
 
     dialog = view.build_expanded_dialog()
 
     assert isinstance(dialog, ft.AlertDialog)
     assert dialog.content.data is view.chart_data
+    connection.close()
+
+
+def test_calculation_stays_responsive_and_blocks_duplicate_execution() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+    result = view._use_case.execute(view._inputs())
+    controlled_execute = BlockingExecute(result)
+    view._use_case.execute = controlled_execute
+    original_button_content = view.calculate_button.content
+
+    calculation = view.calculate()
+    next(calculation)
+
+    assert view.state.is_calculating
+    assert view.calculate_button.disabled
+    assert view.calculate_button.content == "Calculando..."
+    assert view.loading_status.visible
+    assert view.loading_status.controls[1].value == "Realizando c\u00e1lculos..."
+    assert all(control.disabled for control in view.input_controls)
+    assert controlled_execute.calls == 0
+
+    run_calculation(view)
+    assert controlled_execute.calls == 0
+
+    controlled_execute.release.set()
+    with pytest.raises(StopIteration):
+        next(calculation)
+    assert controlled_execute.calls == 1
+
+    assert not view.state.is_calculating
+    assert not view.calculate_button.disabled
+    assert view.calculate_button.content == original_button_content
+    assert not view.loading_status.visible
+    assert all(not control.disabled for control in view.input_controls)
+    assert view.tabs.visible
+    assert view.state.result is result
+    connection.close()
+
+
+def test_controlled_calculation_error_restores_the_interface() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    def raise_controlled_error(_inputs):
+        raise ValueError("Error controlado")
+
+    view._use_case.execute = raise_controlled_error
+
+    run_calculation(view)
+
+    assert view.error_banner.value == "Error controlado"
+    assert not view.state.is_calculating
+    assert not view.calculate_button.disabled
+    assert not view.loading_status.visible
+    assert all(not control.disabled for control in view.input_controls)
+    connection.close()
+
+
+def test_unexpected_calculation_error_does_not_leave_interface_locked() -> None:
+    view, connection = build_view()
+    configure_valid(view)
+
+    def raise_unexpected_error(_inputs):
+        raise RuntimeError("Unexpected failure")
+
+    view._use_case.execute = raise_unexpected_error
+
+    with pytest.raises(RuntimeError, match="Unexpected failure"):
+        run_calculation(view)
+
+    assert not view.state.is_calculating
+    assert not view.calculate_button.disabled
+    assert not view.loading_status.visible
+    assert all(not control.disabled for control in view.input_controls)
     connection.close()
