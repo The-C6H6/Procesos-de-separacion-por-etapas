@@ -5,6 +5,7 @@ from numbers import Real
 
 from destilacion_playstore.core.exceptions import (
     InsufficientSolventError,
+    NoPhysicalMinimumSolventError,
     TernaryEquilibriumError,
     TernaryGeometryError,
     TernaryValidationError,
@@ -94,9 +95,11 @@ def calculate_minimum_solvent(
     try:
         tie_lines = model.tie_lines_through(inputs.feed, TieLineQuery.INFINITE_LINE)
     except TernaryEquilibriumError as error:
-        raise TernaryEquilibriumError("No se encontró candidato de solvente mínimo") from error
+        raise NoPhysicalMinimumSolventError(
+            "No se encontró candidato de solvente mínimo", ()
+        ) from error
     if not tie_lines:
-        raise TernaryEquilibriumError("No se encontró candidato de solvente mínimo")
+        raise NoPhysicalMinimumSolventError("No se encontró candidato de solvente mínimo", ())
 
     feed_cartesian = ternary_to_cartesian(inputs.feed)
     solvent_cartesian = ternary_to_cartesian(inputs.solvent)
@@ -265,18 +268,19 @@ def calculate_minimum_solvent(
         if candidate.status is CandidateStatus.APPLICABLE
     ]
     if not applicable:
-        raise TernaryEquilibriumError(
-            "No physically applicable minimum-solvent candidate was found"
+        raise NoPhysicalMinimumSolventError(
+            "No physically applicable minimum-solvent candidate was found",
+            tuple(candidates),
         )
     greatest_flow = max(candidate.solvent_flow_kg_h for _, candidate in applicable)
-    controlling_index, controlling = next(
+    controlling_index, _ = next(
         (index, candidate)
         for index, candidate in applicable
         if flow_values_within_tolerance(candidate.solvent_flow_kg_h, greatest_flow)
     )
     return MinimumSolventResult(
         tuple(candidates),
-        float(controlling.solvent_flow_kg_h),
+        float(greatest_flow),
         controlling_index,
     )
 

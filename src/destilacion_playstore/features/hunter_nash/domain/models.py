@@ -332,8 +332,8 @@ class MinimumSolventResult:
         if not applicable_flows:
             raise ValueError("Minimum-solvent results require an applicable candidate")
         greatest = max(applicable_flows)
-        if not flow_values_within_tolerance(greatest, self.controlling_kg_h):
-            raise ValueError("Controlling candidate must match the greatest applicable minimum within tolerance")
+        if self.controlling_kg_h != greatest:
+            raise ValueError("Effective controlling minimum must equal the greatest applicable flow")
         first_greatest_index = next(
             index
             for index, candidate in enumerate(self.candidates)

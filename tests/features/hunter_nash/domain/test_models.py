@@ -72,6 +72,13 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
     shuffled_ternary_system,
 ):
     composition = TernaryComposition(0.2, 0.3, 0.5)
+    candidate_extract = TernaryComposition(0.6, 0.25, 0.15)
+    candidate_raffinate = TernaryComposition(0.2, 0.35, 0.45)
+    candidate_mixture = TernaryComposition(
+        *((extract + raffinate) / 2 for extract, raffinate in zip(
+            candidate_extract.as_tuple(), candidate_raffinate.as_tuple(), strict=True
+        ))
+    )
     single_inputs = SingleStageInputs(100.0, composition, 50.0, composition)
     hunter_inputs = HunterNashInputs(
         100.0,
@@ -99,8 +106,8 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
             (
                 MinimumSolventCandidate(
                     CandidateStatus.APPLICABLE,
-                    composition,
-                    composition,
+                    candidate_extract,
+                    candidate_mixture,
                     10.0,
                     0.0,
                 ),
@@ -120,6 +127,9 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
     assert SingleStageResult is not HunterNashResult
     assert single_result.warnings == ()
     assert hn_result.stage_count == 0
+    candidate = hn_result.minimum_solvent.candidates[0]
+    assert candidate.mixture == candidate_mixture
+    assert candidate.mixture != candidate.extract
     assert not hasattr(single_result, "__dict__")
     with pytest.raises(AttributeError):
         single_result.extract_flow_kg_h = 10.0

@@ -1,3 +1,6 @@
+from collections.abc import Iterable
+
+
 class ComponentNotFoundError(LookupError):
     """Raised when a component identifier has no database match."""
 
@@ -24,6 +27,27 @@ class TernaryGeometryError(CalculationError):
 
 class TernaryEquilibriumError(CalculationError):
     """Raised when ternary equilibrium data cannot support a calculation."""
+
+
+class NoPhysicalMinimumSolventError(TernaryEquilibriumError):
+    """Raised when no feasible minimum-solvent candidate exists, with its audit."""
+
+    __slots__ = ("_candidates",)
+
+    def __init__(self, message: str, candidates: Iterable[object]):
+        audit = tuple(candidates)
+        if any(
+            getattr(candidate, "status", None) is None
+            or getattr(getattr(candidate, "status", None), "value", None) != "rejected"
+            for candidate in audit
+        ):
+            raise ValueError("Minimum-solvent error candidates must all be terminal rejections")
+        self._candidates = audit
+        super().__init__(message)
+
+    @property
+    def candidates(self) -> tuple[object, ...]:
+        return self._candidates
 
 
 class UnreachableRaffinateTargetError(CalculationError):

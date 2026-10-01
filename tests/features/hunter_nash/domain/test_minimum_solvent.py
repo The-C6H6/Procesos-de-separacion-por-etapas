@@ -7,6 +7,7 @@ import pytest
 
 from destilacion_playstore.core.exceptions import (
     InsufficientSolventError,
+    NoPhysicalMinimumSolventError,
     TernaryEquilibriumError,
     TernaryGeometryError,
     TernaryValidationError,
@@ -94,6 +95,7 @@ def test_all_candidates_are_terminal_and_greatest_applicable_minimum_controls(mi
     assert all(candidate.status is not CandidateStatus.DISCOVERED for candidate in result.candidates)
     assert all(candidate.rejection_reason is None for candidate in applicable)
     assert result.controlling_kg_h == pytest.approx(max(candidate.solvent_flow_kg_h for candidate in applicable))
+    assert result.controlling_kg_h == max(candidate.solvent_flow_kg_h for candidate in applicable)
     assert result.candidates[result.controlling_candidate_index].solvent_flow_kg_h == result.controlling_kg_h
 
 
@@ -108,6 +110,12 @@ def test_duplicate_geometric_candidates_are_deduplicated_before_controller_index
 
     assert len(result.candidates) == 1
     assert result.controlling_candidate_index == 0
+    greatest = max(
+        candidate.solvent_flow_kg_h
+        for candidate in result.candidates
+        if candidate.status is CandidateStatus.APPLICABLE
+    )
+    assert result.controlling_kg_h == greatest
 
 
 @pytest.mark.parametrize(
@@ -184,8 +192,9 @@ def test_no_tie_line_candidate_is_a_controlled_equilibrium_error(minimum_case, m
     model, inputs, target, _ = minimum_case
     monkeypatch.setattr(model, "tie_lines_through", lambda point, query: ())
 
-    with pytest.raises(TernaryEquilibriumError, match="candidato"):
+    with pytest.raises(NoPhysicalMinimumSolventError, match="candidato") as error:
         calculate_minimum_solvent(model, inputs, target)
+    assert error.value.candidates == ()
 
 
 def test_coincident_emax_target_and_feed_solvent_lines_are_rejected(minimum_case, monkeypatch):
@@ -200,8 +209,34 @@ def test_coincident_emax_target_and_feed_solvent_lines_are_rejected(minimum_case
         lambda point, query: (ResolvedTieLine(emax, target, TieLineOrigin.EXTRAPOLATED),),
     )
 
-    with pytest.raises(TernaryEquilibriumError, match="physically applicable"):
+    with pytest.raises(NoPhysicalMinimumSolventError, match="physically applicable") as error:
         calculate_minimum_solvent(model, inputs, target)
+    assert len(error.value.candidates) == 1
+    assert error.value.candidates[0].rejection_reason is CandidateRejectionReason.PARALLEL_LINES
+
+
+def test_no_physical_minimum_error_copies_a_terminal_immutable_candidate_tuple():
+    from destilacion_playstore.core.exceptions import NoPhysicalMinimumSolventError
+
+    candidate = MinimumSolventCandidate(
+        CandidateStatus.REJECTED,
+        extract=TernaryComposition(0.7, 0.2, 0.1),
+        rejection_reason=CandidateRejectionReason.PARALLEL_LINES,
+    )
+    source = [candidate]
+    error = NoPhysicalMinimumSolventError("No applicable minimum", source)
+
+    source.clear()
+    assert error.candidates == (candidate,)
+    assert isinstance(error.candidates, tuple)
+    assert isinstance(error, TernaryEquilibriumError)
+    with pytest.raises(AttributeError):
+        error.candidates = ()
+    with pytest.raises(ValueError, match="terminal|discovered"):
+        NoPhysicalMinimumSolventError(
+            "Incomplete candidate audit",
+            (MinimumSolventCandidate(CandidateStatus.DISCOVERED),),
+        )
 
 
 @pytest.mark.parametrize("endpoint", ["emax", "raffinate"])
@@ -222,8 +257,11 @@ def test_zero_phase_flow_endpoint_is_rejected(minimum_case, endpoint, monkeypatc
     monkeypatch.setattr(model, "tie_lines_through", lambda point, query: candidates)
 
     if endpoint == "raffinate":
-        with pytest.raises(TernaryEquilibriumError, match="physically applicable"):
+        with pytest.raises(NoPhysicalMinimumSolventError, match="physically applicable") as error:
             calculate_minimum_solvent(model, inputs, endpoint_target)
+        assert len(error.value.candidates) == 1
+        assert error.value.candidates[0].status is CandidateStatus.REJECTED
+        assert error.value.candidates[0].rejection_reason is CandidateRejectionReason.INFEASIBLE_BALANCE
         return
 
     result = calculate_minimum_solvent(model, inputs, endpoint_target)
@@ -246,8 +284,10 @@ def test_real_near_parallel_candidate_is_rejected_without_geometry_mocking(minim
         lambda point, query: (ResolvedTieLine(emax, target, TieLineOrigin.EXTRAPOLATED),),
     )
 
-    with pytest.raises(TernaryEquilibriumError, match="physically applicable"):
+    with pytest.raises(NoPhysicalMinimumSolventError, match="physically applicable") as error:
         calculate_minimum_solvent(model, inputs, target)
+    assert len(error.value.candidates) == 1
+    assert error.value.candidates[0].rejection_reason is CandidateRejectionReason.PARALLEL_LINES
 
 
 @pytest.mark.parametrize("mode,value", [(SolventMode.DIRECT, 1.0), (SolventMode.DIRECT, 10.0), (SolventMode.MINIMUM_MULTIPLE, 1.0), (SolventMode.MINIMUM_MULTIPLE, 0.9), (SolventMode.DIRECT, inf), (SolventMode.DIRECT, nan)])
@@ -318,6 +358,9 @@ def test_controller_flow_and_near_ties_use_central_flow_tolerance():
     result = MinimumSolventResult((first, near_greatest), 10.0 + 5e-8, 0)
 
     assert result.controlling_candidate_index == 0
+    assert result.controlling_kg_h == near_greatest.solvent_flow_kg_h
+    with pytest.raises(ValueError, match="greatest"):
+        MinimumSolventResult((first, near_greatest), first.solvent_flow_kg_h, 0)
     with pytest.raises(ValueError, match="first deduplicated"):
         MinimumSolventResult((first, near_greatest), 10.0 + 5e-8, 1)
     with pytest.raises(ValueError, match="(?i)controller|greatest|controlling"):
@@ -370,6 +413,7 @@ def test_solver_keeps_first_deduplicated_candidate_for_a_near_tie(minimum_case, 
     assert result.candidates[0].solvent_flow_kg_h == pytest.approx(50.0, abs=1e-7)
     assert result.candidates[1].solvent_flow_kg_h == pytest.approx(50.0 + 5e-8, abs=1e-7)
     assert result.controlling_candidate_index == 0
+    assert result.controlling_kg_h == result.candidates[1].solvent_flow_kg_h
 
 
 def test_minimum_solvent_result_cannot_be_empty():
