@@ -616,6 +616,17 @@ class TernaryEquilibriumModel:
         return self._composition(branch, roots[0])
 
     def tie_line_through(self, point: TernaryComposition, query: TieLineQuery) -> ResolvedTieLine:
+        matches = self.tie_lines_through(point, query)
+        if not matches:
+            raise TernaryEquilibriumError("No equilibrium tie line passes through the requested point")
+        if len(matches) > 1:
+            raise TernaryEquilibriumError("Several equilibrium tie lines pass through the requested point")
+        return matches[0]
+
+    def tie_lines_through(
+        self, point: TernaryComposition, query: TieLineQuery
+    ) -> tuple[ResolvedTieLine, ...]:
+        """Return every paired equilibrium tie line passing through a physical point."""
         if not isinstance(point, TernaryComposition):
             raise TernaryEquilibriumError("Tie-line query must be a physical composition")
         if not isinstance(query, TieLineQuery):
@@ -645,11 +656,7 @@ class TernaryEquilibriumModel:
                 continue
             origin = self._origin_for_parameter(t)
             matches.append(ResolvedTieLine(extract, raffinate, origin, point, t))
-        if not matches:
-            raise TernaryEquilibriumError("No equilibrium tie line passes through the requested point")
-        if len(matches) > 1:
-            raise TernaryEquilibriumError("Several equilibrium tie lines pass through the requested point")
-        return matches[0]
+        return tuple(matches)
 
     def _tie_residual(self, point: TernaryComposition, parameter: float) -> float:
         extract = ternary_to_cartesian(self._composition(BinodalBranch.EXTRACT, parameter))

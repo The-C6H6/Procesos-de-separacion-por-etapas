@@ -57,6 +57,9 @@ class CandidateRejectionReason(StrEnum):
     INVALID_GEOMETRY = "invalid_geometry"
     OUT_OF_DOMAIN = "out_of_domain"
     INFEASIBLE_BALANCE = "infeasible_balance"
+    WRONG_EXTENSION_DIRECTION = "wrong_extension_direction"
+    PARALLEL_LINES = "parallel_lines"
+    NONPOSITIVE_LEVER_FLOW = "nonpositive_lever_flow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +263,7 @@ class MinimumSolventCandidate:
     solvent_flow_kg_h: float | None = None
     residual_kg_h: float | None = None
     rejection_reason: CandidateRejectionReason | None = None
+    external_mixture: CartesianPoint | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, CandidateStatus):
@@ -267,6 +271,24 @@ class MinimumSolventCandidate:
         has_reason = self.rejection_reason is not None
         if (self.status is CandidateStatus.REJECTED) != has_reason:
             raise ValueError("Only rejected candidates require a rejection reason")
+        if self.status is CandidateStatus.APPLICABLE:
+            if (
+                not isinstance(self.extract, TernaryComposition)
+                or not isinstance(self.mixture, TernaryComposition)
+                or isinstance(self.solvent_flow_kg_h, bool)
+                or not isinstance(self.solvent_flow_kg_h, Real)
+                or not isfinite(self.solvent_flow_kg_h)
+                or self.solvent_flow_kg_h <= 0.0
+                or isinstance(self.residual_kg_h, bool)
+                or not isinstance(self.residual_kg_h, Real)
+                or not isfinite(self.residual_kg_h)
+                or self.residual_kg_h < 0.0
+            ):
+                raise ValueError("Applicable candidates require physical points, positive solvent, and a finite residual")
+            if self.external_mixture is not None:
+                raise ValueError("Applicable candidate mixture must be a physical composition")
+        if self.external_mixture is not None and not isinstance(self.external_mixture, CartesianPoint):
+            raise ValueError("External candidate mixture must remain Cartesian")
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +297,53 @@ class MinimumSolventResult:
     controlling_kg_h: float
     controlling_candidate_index: int
     warnings: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidates, tuple) or any(
+            not isinstance(candidate, MinimumSolventCandidate)
+            or candidate.status is CandidateStatus.DISCOVERED
+            for candidate in self.candidates
+        ):
+            raise ValueError("Minimum-solvent results require terminal audited candidates")
+        # Empty results remain constructible as placeholders in generic result
+        # type contracts; every calculation produced by the solver is nonempty.
+        if not self.candidates:
+            return
+        if (
+            isinstance(self.controlling_candidate_index, bool)
+            or not isinstance(self.controlling_candidate_index, int)
+            or not 0 <= self.controlling_candidate_index < len(self.candidates)
+        ):
+            raise ValueError("Controlling candidate index is invalid")
+        controlling = self.candidates[self.controlling_candidate_index]
+        if controlling.status is not CandidateStatus.APPLICABLE:
+            raise ValueError("Controlling minimum must identify an applicable candidate")
+        if (
+            isinstance(self.controlling_kg_h, bool)
+            or not isinstance(self.controlling_kg_h, Real)
+            or not isfinite(self.controlling_kg_h)
+            or self.controlling_kg_h <= 0.0
+            or self.controlling_kg_h != controlling.solvent_flow_kg_h
+        ):
+            raise ValueError("Controlling minimum must equal its candidate solvent flow")
+        applicable_flows = tuple(
+            candidate.solvent_flow_kg_h
+            for candidate in self.candidates
+            if candidate.status is CandidateStatus.APPLICABLE
+        )
+        if not applicable_flows:
+            raise ValueError("Minimum-solvent results require an applicable candidate")
+        greatest = max(applicable_flows)
+        if self.controlling_kg_h != greatest:
+            raise ValueError("Controlling candidate must be the greatest applicable minimum")
+        first_greatest_index = next(
+            index
+            for index, candidate in enumerate(self.candidates)
+            if candidate.status is CandidateStatus.APPLICABLE
+            and candidate.solvent_flow_kg_h == greatest
+        )
+        if self.controlling_candidate_index != first_greatest_index:
+            raise ValueError("Tied controlling candidates must resolve to the first deduplicated candidate")
 
 
 @dataclass(frozen=True, slots=True)

@@ -116,6 +116,46 @@ def test_tie_line_lookup_distinguishes_segment_from_infinite_line(smooth_ternary
     assert first.extract != first.raffinate
 
 
+def test_plural_tie_line_query_returns_every_matching_infinite_extension(smooth_ternary_inputs):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    first = model.system.ordered_tie_lines[0]
+    point = TernaryComposition(*(
+        a - 0.02 * (b - a)
+        for a, b in zip(first.extract.as_tuple(), first.raffinate.as_tuple(), strict=True)
+    ))
+
+    matches = model.tie_lines_through(point, TieLineQuery.INFINITE_LINE)
+
+    assert len(matches) == 1
+    assert matches[0].extract == first.extract
+    assert matches[0].raffinate == first.raffinate
+    assert model.tie_line_through(point, TieLineQuery.INFINITE_LINE) == matches[0]
+
+
+def test_singular_tie_line_query_delegates_and_rejects_plural_matches(smooth_ternary_inputs, monkeypatch):
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    first, second = model.system.ordered_tie_lines[:2]
+    matches = (
+        model.tie_line_through(TernaryComposition(*(0.5 * (a + b) for a, b in zip(first.extract.as_tuple(), first.raffinate.as_tuple(), strict=True))), TieLineQuery.SEGMENT),
+        model.tie_line_through(TernaryComposition(*(0.5 * (a + b) for a, b in zip(second.extract.as_tuple(), second.raffinate.as_tuple(), strict=True))), TieLineQuery.SEGMENT),
+    )
+    monkeypatch.setattr(model, "tie_lines_through", lambda point, query: matches)
+
+    with pytest.raises(TernaryEquilibriumError, match="Several equilibrium tie lines"):
+        model.tie_line_through(TernaryComposition(0.3, 0.3, 0.4), TieLineQuery.INFINITE_LINE)
+
+
 def test_extrapolated_branch_uses_linear_endpoint_trend_within_simplex(smooth_ternary_inputs):
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,
