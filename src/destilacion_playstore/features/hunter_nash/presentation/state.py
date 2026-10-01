@@ -22,7 +22,7 @@ class DiagramOptions:
 @dataclass(frozen=True, slots=True)
 class ChartCacheKey:
     mode: ExtractionMode
-    result_identity: int
+    result_generation: int
     options: DiagramOptions
 
 
@@ -33,12 +33,13 @@ class _ModeSnapshot:
     result_shared_signature: Hashable | None = None
     result_shared_revision: int | None = None
     result_mode_signature: Hashable | None = None
+    result_generation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _ResultKey:
     mode: ExtractionMode
-    result_identity: int
+    result_generation: int
 
 
 class HunterNashModuleState:
@@ -49,6 +50,7 @@ class HunterNashModuleState:
         self.model: Any = None
         self.shared_signature: Hashable | None = None
         self._shared_revision = 0
+        self._next_result_generation = 0
         self.active_mode = ExtractionMode.SINGLE_STAGE
         self.diagram_options = DiagramOptions()
         self._modes = {
@@ -82,6 +84,8 @@ class HunterNashModuleState:
         if self.model is None or self.shared_signature is None or snapshot.signature is None:
             raise ValueError("Current shared and mode inputs are required before storing a result")
         snapshot.result = result
+        self._next_result_generation += 1
+        snapshot.result_generation = self._next_result_generation
         snapshot.result_shared_signature = self.shared_signature
         snapshot.result_shared_revision = self._shared_revision
         snapshot.result_mode_signature = snapshot.signature
@@ -121,9 +125,10 @@ class HunterNashModuleState:
     @property
     def chart_cache_key(self) -> ChartCacheKey | None:
         result = self.active_result
-        if result is None:
+        snapshot = self._modes[self.active_mode]
+        if result is None or snapshot.result_generation is None:
             return None
-        return ChartCacheKey(self.active_mode, id(result), self.diagram_options)
+        return ChartCacheKey(self.active_mode, snapshot.result_generation, self.diagram_options)
 
     def cache_chart_image(self, image: bytes) -> None:
         key = self.chart_cache_key
@@ -146,18 +151,20 @@ class HunterNashModuleState:
 
     def set_pending_pdf_fallback(self, pdf_bytes: bytes) -> None:
         result = self.active_result
-        if result is None:
+        snapshot = self._modes[self.active_mode]
+        if result is None or snapshot.result_generation is None:
             raise ValueError("A current active result is required before caching its PDF")
         if not isinstance(pdf_bytes, bytes):
             raise TypeError("PDF fallback must be bytes")
-        self._pending_pdf = (_ResultKey(self.active_mode, id(result)), pdf_bytes)
+        self._pending_pdf = (_ResultKey(self.active_mode, snapshot.result_generation), pdf_bytes)
 
     @property
     def pending_pdf_fallback(self) -> bytes | None:
         result = self.active_result
-        if result is None or self._pending_pdf is None:
+        snapshot = self._modes[self.active_mode]
+        if result is None or snapshot.result_generation is None or self._pending_pdf is None:
             return None
-        key = _ResultKey(self.active_mode, id(result))
+        key = _ResultKey(self.active_mode, snapshot.result_generation)
         return self._pending_pdf[1] if self._pending_pdf[0] == key else None
 
     def clear_pending_pdf_fallback(self) -> None:

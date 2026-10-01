@@ -115,6 +115,10 @@ def test_single_stage_procedure_covers_common_equilibrium_provenance_and_balance
         assert section in procedure
     assert "Acetona" in procedure and "TCE" in procedure and "Agua" in procedure
     assert "Soluto: **B**" in procedure
+    assert "captura" in procedure and "porcentajes" in procedure
+    assert "fracciones físicas" in procedure and "x_A+x_B+x_C=1" in procedure
+    assert "regla de la palanca" in procedure
+    assert "flujos ya calculados" in procedure
     assert "interpolada" in procedure
     assert "experimental" in procedure
     assert "kg/h" in procedure
@@ -149,5 +153,8 @@ def test_hunter_nash_screen_and_pdf_procedures_include_full_academic_audit(smoot
         assert "experimental" in output and "extrapolada" in output
         assert "Controlled extrapolation was used." in output
         assert "0.001000" in output
+        assert "rama de refinado" in output
+        assert "componente declarado como soluto (B)" in output
+        assert "0.20000" in output
 
     assert "visibilidad académica completa" in pdf

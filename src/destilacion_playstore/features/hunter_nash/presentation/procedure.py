@@ -45,6 +45,8 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
         f"Componentes originales del diagrama: A = **{names[0]}**, B = **{names[1]}**, C = **{names[2]}**.",
         "Roles asignados sin reordenar las coordenadas originales A/B/C:",
         *role_lines,
+        "La captura de composiciones se expresa en porcentajes y se normaliza a fracciones físicas en orden A/B/C, "
+        "de modo que $x_A+x_B+x_C=1$.",
         f"Se utilizaron **{len(inputs.tie_lines)}** líneas de reparto experimentales completas.",
         "### Datos experimentales",
     ]
@@ -114,6 +116,8 @@ def _single_stage_procedure(result: SingleStageResult) -> tuple[str, ...]:
         "## Balance de materia de una etapa",
         "La mezcla se calcula con el balance ponderado $M=(Fz_F+Sz_S)/(F+S)$; "
         "las fases E y R reutilizan la línea de reparto ya resuelta.",
+        "La regla de la palanca sobre la línea de reparto determina las cantidades de extracto y refinado; "
+        "se presentan los flujos ya calculados sin recalcular el resultado.",
         f"F = {inputs.feed_flow_kg_h:.4f} kg/h; composición: {_composition(inputs.feed)}.",
         f"S = {inputs.solvent_flow_kg_h:.4f} kg/h; composición: {_composition(inputs.solvent)}.",
         f"M: {_composition(result.mixture)}.",
@@ -148,6 +152,7 @@ def _minimum_solvent_lines(minimum: MinimumSolventResult) -> tuple[str, ...]:
 def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
     inputs = result.inputs
     mode = "directo" if inputs.solvent_mode.value == "direct" else "múltiplo de Smin"
+    solute_key = result.system.inputs.roles.key_for(ComponentRole.SOLUTE).value
     parts = [
         "## Balances de materia",
         f"Alimentación F = {inputs.feed_flow_kg_h:.4f} kg/h; composición: {_composition(inputs.feed)}.",
@@ -161,6 +166,8 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
         "## Construcción M, E₁ y P",
         "M se obtiene por balance entre F y S. La recta M–R_N se prolonga hasta la rama del extracto para obtener E₁. "
         "El punto fijo de operación satisface $P=(S-R_N)\\cap(F-E_1)$ y se reutiliza en cada etapa.",
+        f"R_N se ubicó sobre la rama de refinado usando la fracción objetivo "
+        f"{inputs.target_raffinate_solute_fraction:.5f} del componente declarado como soluto ({solute_key}).",
         f"$S_{{min}}={result.minimum_solvent.controlling_kg_h:.4f}$ kg/h; "
         f"S operativo = {result.operating_solvent_kg_h:.4f} kg/h.",
         f"M: {_composition(result.mixture)}.",

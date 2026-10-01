@@ -154,7 +154,7 @@ def build_hunter_nash_chart_data(
 ) -> TernaryChartData:
     """Project the common diagram and, only when available and visible, HN steps."""
     data = _empty_data(system, options, stepping_available=result is not None)
-    if result is None or not options.show_hunter_nash:
+    if result is None:
         return data
 
     labels: dict[str, ChartCoordinate] = {
@@ -165,12 +165,28 @@ def build_hunter_nash_chart_data(
         "E_1": result.first_extract,
         "P": result.operating_point,
     }
-    equilibrium_lines: list[ChartLine] = []
-    operating_lines = [
+    initial_operating_lines = [
         ChartLine(_label("E₁–M–R_N", options), result.first_extract, result.target_raffinate),
         ChartLine(_label("S–R_N", options), result.inputs.solvent, result.target_raffinate),
         ChartLine(_label("F–E₁", options), result.inputs.feed, result.first_extract),
     ]
+    if not options.show_hunter_nash:
+        return TernaryChartData(
+            data.component_names,
+            data.binodal_extract,
+            data.binodal_raffinate,
+            data.experimental_points,
+            data.experimental_tie_lines,
+            tuple(ChartPoint(_label(label, options), coordinate) for label, coordinate in labels.items()),
+            (),
+            tuple(initial_operating_lines),
+            tuple(dict.fromkeys((*system.warnings, *result.warnings))),
+            options,
+            True,
+        )
+
+    equilibrium_lines: list[ChartLine] = []
+    operating_lines = initial_operating_lines
     extrapolation_warning = False
     for stage in result.stages:
         extract_label = f"E_{stage.number}"

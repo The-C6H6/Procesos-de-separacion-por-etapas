@@ -165,3 +165,20 @@ def test_hunter_nash_stepping_is_unavailable_until_a_result_exists(smooth_ternar
     assert not data.stepping_available
     assert data.equilibrium_lines == ()
     assert data.operating_lines == ()
+
+
+def test_hiding_hunter_nash_steps_keeps_essential_points_and_initial_constructions(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+
+    data = build_hunter_nash_chart_data(
+        model.system,
+        result,
+        DiagramOptions(show_hunter_nash=False),
+    )
+
+    assert data.stepping_available
+    assert {point.label for point in data.process_points} == {"F", "S", "M", "R_N", "E_1", "P"}
+    assert [line.label for line in data.operating_lines] == ["E₁–M–R_N", "S–R_N", "F–E₁"]
+    assert data.equilibrium_lines == ()
+    assert data.binodal_extract and data.binodal_raffinate
