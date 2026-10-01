@@ -1,0 +1,543 @@
+"""Parametric ternary binodal and tie-line equilibrium model."""
+
+from dataclasses import dataclass
+from math import hypot, isfinite
+from typing import Callable
+from numbers import Real
+
+import numpy as np
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
+
+from destilacion_playstore.core.exceptions import TernaryEquilibriumError, TernaryGeometryError
+
+from .geometry import (
+    point_on_segment,
+    ternary_to_cartesian,
+)
+from .models import (
+    BinodalBranch,
+    BranchIntersection,
+    ComponentRole,
+    PlaitPoint,
+    PlaitPointOrigin,
+    ResolvedTieLine,
+    TernaryComposition,
+    TernaryEquilibriumSystem,
+    TernaryLine,
+    TernarySystemInputs,
+    TieLineOrigin,
+    TieLineQuery,
+)
+from .ordering import order_tie_lines
+from .tolerances import (
+    COMPOSITION_TOL,
+    COORDINATE_TOL,
+    INTERPOLATION_VALIDATION_SAMPLES,
+    MAX_EXTRAPOLATION_SPANS_PER_SIDE,
+    ROOT_ADAPTIVE_MAX_DEPTH,
+    PLAIT_RESIDUAL_TOL,
+    ROOT_RESIDUAL_TOL,
+    ROOT_PARAMETER_SNAP_TOL,
+    ROOT_SUBDIVISIONS,
+)
+from .validation import validate_system_inputs
+
+
+def _xy(composition: TernaryComposition) -> tuple[float, float]:
+    point = ternary_to_cartesian(composition)
+    return point.x, point.y
+
+
+def _segments_cross(a, b, c, d) -> bool:
+    def orientation(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    first_c, first_d = orientation(a, b, c), orientation(a, b, d)
+    second_a, second_b = orientation(c, d, a), orientation(c, d, b)
+    tolerance = COORDINATE_TOL
+    if first_c * first_d < -tolerance and second_a * second_b < -tolerance:
+        return True
+
+    def on_segment(p, q, r):
+        return (
+            min(p[0], q[0]) - tolerance <= r[0] <= max(p[0], q[0]) + tolerance
+            and min(p[1], q[1]) - tolerance <= r[1] <= max(p[1], q[1]) + tolerance
+        )
+
+    return any(
+        abs(value) <= tolerance and on_segment(p, q, r)
+        for value, p, q, r in (
+            (first_c, a, b, c), (first_d, a, b, d),
+            (second_a, c, d, a), (second_b, c, d, b),
+        )
+    )
+
+
+def _as_composition(values: tuple[float, float, float]) -> TernaryComposition:
+    clipped = tuple(0.0 if -COMPOSITION_TOL <= x < 0 else x for x in values)
+    if any(x < 0 or x > 1 for x in clipped) or abs(sum(clipped) - 1.0) > COMPOSITION_TOL:
+        raise TernaryEquilibriumError("Interpolated equilibrium branch leaves the ternary simplex")
+    return TernaryComposition(*clipped)
+
+
+def build_equilibrium_system(inputs: TernarySystemInputs) -> TernaryEquilibriumSystem:
+    """Validate, order and preserve audit provenance for paired equilibrium data."""
+    validate_system_inputs(inputs)
+    audit = order_tie_lines(inputs.tie_lines, inputs.explicit_plait_point)
+    warnings = list(audit.warnings)
+    plait_reliable = inputs.explicit_plait_point is not None
+    if inputs.explicit_plait_point is not None:
+        plait = PlaitPoint(inputs.explicit_plait_point, PlaitPointOrigin.EXPERIMENTAL)
+    else:
+        lengths = audit.joint_distances
+        terminal, preceding = audit.ordered_tie_lines[-1], audit.ordered_tie_lines[-2]
+        e, r = _xy(terminal.extract), _xy(terminal.raffinate)
+        prior_e, prior_r = _xy(preceding.extract), _xy(preceding.raffinate)
+        span = audit.parameters[-1] - audit.parameters[-2]
+        e_trend = ((e[0] - prior_e[0]) / span, (e[1] - prior_e[1]) / span)
+        r_trend = ((r[0] - prior_r[0]) / span, (r[1] - prior_r[1]) / span)
+        separation = (e[0] - r[0], e[1] - r[1])
+        relative_trend = (e_trend[0] - r_trend[0], e_trend[1] - r_trend[1])
+        trend_norm = relative_trend[0] ** 2 + relative_trend[1] ** 2
+        continuation = (
+            max(0.0, -(separation[0] * relative_trend[0] + separation[1] * relative_trend[1]) / trend_norm)
+            if trend_norm > COORDINATE_TOL**2 else 0.0
+        )
+        estimate_e = tuple(
+            value + continuation * (value - prior) / span
+            for value, prior in zip(terminal.extract.as_tuple(), preceding.extract.as_tuple(), strict=True)
+        )
+        estimate_r = tuple(
+            value + continuation * (value - prior) / span
+            for value, prior in zip(terminal.raffinate.as_tuple(), preceding.raffinate.as_tuple(), strict=True)
+        )
+        residual = 0.5 * hypot(
+            separation[0] + relative_trend[0] * continuation,
+            separation[1] + relative_trend[1] * continuation,
+        )
+        midpoint = tuple((a + b) / 2.0 for a, b in zip(estimate_e, estimate_r, strict=True))
+        try:
+            _as_composition(estimate_e)
+            _as_composition(estimate_r)
+            estimate = _as_composition(midpoint)
+        except TernaryEquilibriumError:
+            estimate = TernaryComposition(*((a + b) / 2.0 for a, b in zip(
+                terminal.extract.as_tuple(), terminal.raffinate.as_tuple(), strict=True
+            )))
+            residual = max(residual, 1.0)
+        plait = PlaitPoint(
+            estimate,
+            PlaitPointOrigin.ESTIMATED,
+            residual,
+        )
+        if (
+            len(lengths) < 2 or lengths[-1] >= lengths[-2]
+            or continuation > MAX_EXTRAPOLATION_SPANS_PER_SIDE * span
+            or residual > PLAIT_RESIDUAL_TOL
+        ):
+            warnings.append("Plait-point estimate is unreliable; terminal continuation is unavailable")
+        else:
+            plait_reliable = True
+    return TernaryEquilibriumSystem(
+        inputs, audit.ordered_tie_lines, audit, plait, tuple(warnings), plait_reliable
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Branch:
+    first: PchipInterpolator
+    second: PchipInterpolator
+
+
+class TernaryEquilibriumModel:
+    """Interpolate both equilibrium branches on the ordering audit's shared parameter."""
+
+    def __init__(self, system: TernaryEquilibriumSystem):
+        self.system = system
+        self.parameter_values = system.ordering_audit.parameters
+        self._plait_reliable = system.plait_continuation_reliable
+        if len(self.parameter_values) < 3:
+            raise TernaryEquilibriumError("At least three ordered tie lines are required")
+        self._branches = {
+            BinodalBranch.EXTRACT: self._make_branch(
+                tuple(line.extract for line in system.ordered_tie_lines)
+            ),
+            BinodalBranch.RAFFINATE: self._make_branch(
+                tuple(line.raffinate for line in system.ordered_tie_lines)
+            ),
+        }
+        parameters = np.linspace(0.0, 1.0, INTERPOLATION_VALIDATION_SAMPLES)
+        sampled = {
+            branch: tuple(self._composition(branch, float(t)) for t in parameters)
+            for branch in BinodalBranch
+        }
+        for branch, points in sampled.items():
+            coordinates = tuple(_xy(point) for point in points)
+            for i in range(len(coordinates) - 1):
+                for j in range(i + 2, len(coordinates) - 1):
+                    if _segments_cross(coordinates[i], coordinates[i + 1], coordinates[j], coordinates[j + 1]):
+                        raise TernaryEquilibriumError("Interpolated equilibrium branch self-intersects")
+        tie_segments = tuple(
+            (_xy(sampled[BinodalBranch.EXTRACT][i]), _xy(sampled[BinodalBranch.RAFFINATE][i]))
+            for i in range(len(parameters))
+        )
+        for i in range(len(tie_segments)):
+            for j in range(i + 1, len(tie_segments)):
+                if _segments_cross(*tie_segments[i], *tie_segments[j]):
+                    raise TernaryEquilibriumError("Interpolated tie lines cross or overlap")
+
+    def _make_branch(self, points: tuple[TernaryComposition, ...]) -> _Branch:
+        arrays = np.asarray([point.as_tuple() for point in points], dtype=float)
+        # Interpolate two fractions; the remaining fraction is reconstructed from unity.
+        first_index, second_index = 0, 1
+        return _Branch(
+            PchipInterpolator(self.parameter_values, arrays[:, first_index], extrapolate=False),
+            PchipInterpolator(self.parameter_values, arrays[:, second_index], extrapolate=False),
+        )
+
+    def _composition(self, branch: BinodalBranch, parameter: float) -> TernaryComposition:
+        if isinstance(parameter, bool) or not isinstance(parameter, Real) or not isfinite(parameter):
+            raise TernaryEquilibriumError("Equilibrium parameter must be finite")
+        if parameter < 0.0:
+            span = self.parameter_values[1] - self.parameter_values[0]
+            if span <= 0 or parameter < -MAX_EXTRAPOLATION_SPANS_PER_SIDE * span:
+                raise TernaryEquilibriumError("Requested continuation exceeds the configured endpoint span")
+            first, second = self.system.ordered_tie_lines[:2]
+            end = first.extract if branch is BinodalBranch.EXTRACT else first.raffinate
+            following = second.extract if branch is BinodalBranch.EXTRACT else second.raffinate
+            scale = parameter / span
+            values = tuple(a + scale * (b - a) for a, b in zip(end.as_tuple(), following.as_tuple(), strict=True))
+            continued = _as_composition(values)
+            if not self._continues_before_start(branch, continued):
+                raise TernaryEquilibriumError("Initial continuation reverses branch progress or self-intersects")
+            return continued
+        if parameter > 1.0:
+            span = self.parameter_values[-1] - self.parameter_values[-2]
+            if not self._plait_reliable:
+                raise TernaryEquilibriumError("Plait-point continuation is unavailable because its estimate is unreliable")
+            if span <= 0 or parameter > 1.0 + MAX_EXTRAPOLATION_SPANS_PER_SIDE * span:
+                raise TernaryEquilibriumError("Requested continuation exceeds the configured endpoint span")
+            last = self.system.ordered_tie_lines[-1]
+            previous = self.system.ordered_tie_lines[-2]
+            end = last.extract if branch is BinodalBranch.EXTRACT else last.raffinate
+            before = previous.extract if branch is BinodalBranch.EXTRACT else previous.raffinate
+            scale = (parameter - 1.0) / span
+            values = tuple(a + scale * (a - b) for a, b in zip(end.as_tuple(), before.as_tuple(), strict=True))
+            continued = _as_composition(values)
+            if self.system.plait_point is not None and self.system.plait_point.origin is PlaitPointOrigin.EXPERIMENTAL:
+                start_xy, before_xy = _xy(end), _xy(before)
+                plait_xy = _xy(self.system.plait_point.composition)
+                dx, dy = start_xy[0] - before_xy[0], start_xy[1] - before_xy[1]
+                norm = dx * dx + dy * dy
+                if norm > COORDINATE_TOL**2:
+                    plait_parameter = (
+                        (plait_xy[0] - start_xy[0]) * dx
+                        + (plait_xy[1] - start_xy[1]) * dy
+                    ) / norm * span
+                    if plait_parameter > COORDINATE_TOL and parameter >= 1.0 + plait_parameter:
+                        raise TernaryEquilibriumError("Continuation would pass the explicit plait point")
+            if not self._continues_without_reversal(branch, continued):
+                raise TernaryEquilibriumError("Endpoint continuation reverses branch progress or self-intersects")
+            return continued
+        for index, node in enumerate(self.parameter_values):
+            if parameter == node:
+                line = self.system.ordered_tie_lines[index]
+                return line.extract if branch is BinodalBranch.EXTRACT else line.raffinate
+        curve = self._branches[BinodalBranch(branch)]
+        a, b = float(curve.first(parameter)), float(curve.second(parameter))
+        return _as_composition((a, b, 1.0 - a - b))
+
+    def _continues_without_reversal(
+        self, branch: BinodalBranch, continued: TernaryComposition
+    ) -> bool:
+        prior_points = [
+            line.extract if branch is BinodalBranch.EXTRACT else line.raffinate
+            for line in self.system.ordered_tie_lines
+        ]
+        last_xy, prior_xy, new_xy = map(_xy, (prior_points[-1], prior_points[-2], continued))
+        old_direction = (last_xy[0] - prior_xy[0], last_xy[1] - prior_xy[1])
+        new_direction = (new_xy[0] - last_xy[0], new_xy[1] - last_xy[1])
+        if old_direction[0] * new_direction[0] + old_direction[1] * new_direction[1] <= 0:
+            return False
+        # A continuation segment may not cross any earlier, nonadjacent branch segment.
+        for first, second in zip(prior_points[:-2], prior_points[1:-1], strict=True):
+            if _segments_cross(_xy(first), _xy(second), last_xy, new_xy):
+                return False
+        return True
+
+    def _continues_before_start(
+        self, branch: BinodalBranch, continued: TernaryComposition
+    ) -> bool:
+        points = [
+            line.extract if branch is BinodalBranch.EXTRACT else line.raffinate
+            for line in self.system.ordered_tie_lines
+        ]
+        first_xy, second_xy, new_xy = map(_xy, (points[0], points[1], continued))
+        direction = (second_xy[0] - first_xy[0], second_xy[1] - first_xy[1])
+        extension = (first_xy[0] - new_xy[0], first_xy[1] - new_xy[1])
+        if direction[0] * extension[0] + direction[1] * extension[1] <= 0:
+            return False
+        return not any(
+            _segments_cross(_xy(start), _xy(end), new_xy, first_xy)
+            for start, end in zip(points[1:-1], points[2:], strict=True)
+        )
+
+    def composition_at_parameter(
+        self, branch: BinodalBranch, parameter: float
+    ) -> TernaryComposition:
+        return self._composition(BinodalBranch(branch), parameter)
+
+    def _extrapolation_upper(self, branch: BinodalBranch) -> float:
+        if not self._plait_reliable:
+            return 1.0
+        span = self.parameter_values[-1] - self.parameter_values[-2]
+        upper = 1.0 + MAX_EXTRAPOLATION_SPANS_PER_SIDE * span
+        last = self.system.ordered_tie_lines[-1]
+        previous = self.system.ordered_tie_lines[-2]
+        end = last.extract if branch is BinodalBranch.EXTRACT else last.raffinate
+        before = previous.extract if branch is BinodalBranch.EXTRACT else previous.raffinate
+        for value, prior in zip(end.as_tuple(), before.as_tuple(), strict=True):
+            slope = (value - prior) / span
+            if slope < 0.0:
+                upper = min(upper, 1.0 + value / -slope)
+            elif slope > 0.0:
+                upper = min(upper, 1.0 + (1.0 - value) / slope)
+        plait = self.system.plait_point
+        if plait is not None and plait.origin is PlaitPointOrigin.EXPERIMENTAL:
+            end_xy, before_xy, plait_xy = _xy(end), _xy(before), _xy(plait.composition)
+            dx, dy = end_xy[0] - before_xy[0], end_xy[1] - before_xy[1]
+            norm = dx * dx + dy * dy
+            if norm > COORDINATE_TOL**2:
+                delta = ((plait_xy[0] - end_xy[0]) * dx + (plait_xy[1] - end_xy[1]) * dy) / norm * span
+                if delta > COORDINATE_TOL:
+                    upper = min(upper, 1.0 + delta - COORDINATE_TOL)
+        lower_valid = 1.0
+        # Locate the first boundary/reversal/crossing and keep the valid side.
+        for index in range(1, 129):
+            candidate = 1.0 + (upper - 1.0) * index / 128.0
+            try:
+                self._composition(branch, candidate)
+            except TernaryEquilibriumError:
+                low, high = lower_valid, candidate
+                for _ in range(40):
+                    middle = (low + high) / 2.0
+                    try:
+                        self._composition(branch, middle)
+                    except TernaryEquilibriumError:
+                        high = middle
+                    else:
+                        low = middle
+                return low
+            lower_valid = candidate
+        return lower_valid
+
+    def _extrapolation_lower(self, branch: BinodalBranch) -> float:
+        span = self.parameter_values[1] - self.parameter_values[0]
+        lower = -MAX_EXTRAPOLATION_SPANS_PER_SIDE * span
+        first, second = self.system.ordered_tie_lines[:2]
+        start = first.extract if branch is BinodalBranch.EXTRACT else first.raffinate
+        following = second.extract if branch is BinodalBranch.EXTRACT else second.raffinate
+        for value, next_value in zip(start.as_tuple(), following.as_tuple(), strict=True):
+            slope = (next_value - value) / span
+            if slope > 0.0:
+                lower = max(lower, -value / slope)
+            elif slope < 0.0:
+                lower = max(lower, (1.0 - value) / slope)
+        upper_valid = 0.0
+        for index in range(1, 129):
+            candidate = lower * index / 128.0
+            try:
+                self._composition(branch, candidate)
+            except TernaryEquilibriumError:
+                low, high = candidate, upper_valid
+                for _ in range(40):
+                    middle = (low + high) / 2.0
+                    try:
+                        self._composition(branch, middle)
+                    except TernaryEquilibriumError:
+                        low = middle
+                    else:
+                        high = middle
+                return high
+            upper_valid = candidate
+        return upper_valid
+
+    def _line_residual(self, line: TernaryLine, branch: BinodalBranch, parameter: float) -> float:
+        start = ternary_to_cartesian(line.start)
+        end = ternary_to_cartesian(line.end)
+        point = ternary_to_cartesian(self._composition(branch, parameter))
+        dx, dy = end.x - start.x, end.y - start.y
+        length = hypot(dx, dy)
+        if length <= COORDINATE_TOL:
+            raise TernaryGeometryError("Intersection line endpoints must be distinct")
+        return (dx * (point.y - start.y) - dy * (point.x - start.x)) / length
+
+    def _roots(
+        self,
+        function: Callable[[float], float],
+        lower: float | None = None,
+        upper: float | None = None,
+        coordinate_at: Callable[[float], tuple[float, ...]] | None = None,
+    ) -> tuple[float, ...]:
+        if lower is None:
+            lower = max(self._extrapolation_lower(branch) for branch in BinodalBranch)
+        if upper is None:
+            upper = min(self._extrapolation_upper(branch) for branch in BinodalBranch)
+        seeds = np.linspace(lower, upper, ROOT_SUBDIVISIONS + 1)
+        samples: dict[float, float] = {}
+
+        def refine(left: float, right: float, f_left: float, f_right: float, depth: int) -> None:
+            samples[left], samples[right] = f_left, f_right
+            midpoint = (left + right) / 2.0
+            f_mid = function(midpoint)
+            samples[midpoint] = f_mid
+            scale = max(abs(f_left), abs(f_mid), abs(f_right), ROOT_RESIDUAL_TOL)
+            sign_change = f_left * f_mid <= 0.0 or f_mid * f_right <= 0.0
+            valley = abs(f_mid) < 0.5 * min(abs(f_left), abs(f_right))
+            curvature = abs(f_mid - (f_left + f_right) / 2.0) > 0.05 * scale
+            if depth < ROOT_ADAPTIVE_MAX_DEPTH and (sign_change or valley or curvature):
+                refine(left, midpoint, f_left, f_mid, depth + 1)
+                refine(midpoint, right, f_mid, f_right, depth + 1)
+
+        seed_values = [function(float(t)) for t in seeds]
+        for index in range(len(seeds) - 1):
+            refine(
+                float(seeds[index]), float(seeds[index + 1]),
+                seed_values[index], seed_values[index + 1], 0,
+            )
+        grid = np.asarray(sorted(samples))
+        values = [samples[float(t)] for t in grid]
+        if max(abs(value) for value in values) <= ROOT_RESIDUAL_TOL:
+            raise TernaryEquilibriumError("Query coincides with a continuous equilibrium branch")
+        candidates: list[float] = []
+        for i in range(len(grid) - 1):
+            x0, x1, y0, y1 = grid[i], grid[i + 1], values[i], values[i + 1]
+            if abs(y0) <= 1e-14:
+                candidates.append(x0)
+            if y0 * y1 < 0:
+                candidates.append(brentq(function, x0, x1, xtol=1e-13))
+        if abs(values[-1]) <= 1e-14:
+            candidates.append(float(grid[-1]))
+        # A tangency is stationary, so bracket residual derivative zeros independently
+        # of the original residual's sign.
+        derivative_step = max((upper - lower) * 1e-6, 1e-8)
+
+        def derivative(parameter: float) -> float:
+            left = max(lower, parameter - derivative_step)
+            right = min(upper, parameter + derivative_step)
+            if right == left:
+                return 0.0
+            return (function(right) - function(left)) / (right - left)
+
+        derivative_values = [derivative(float(t)) for t in grid]
+        for i in range(len(grid) - 1):
+            if derivative_values[i] * derivative_values[i + 1] < 0:
+                stationary = brentq(derivative, float(grid[i]), float(grid[i + 1]), xtol=1e-13)
+                if abs(function(stationary)) <= ROOT_RESIDUAL_TOL:
+                    candidates.append(stationary)
+        roots: list[float] = []
+        for root in sorted(candidates):
+            nearest_node = min(self.parameter_values, key=lambda node: abs(root - node))
+            if (
+                abs(root - nearest_node) <= ROOT_PARAMETER_SNAP_TOL
+                and abs(function(nearest_node)) <= ROOT_RESIDUAL_TOL
+            ):
+                root = nearest_node
+            if abs(function(root)) > ROOT_RESIDUAL_TOL:
+                continue
+            coordinate = coordinate_at(root) if coordinate_at is not None else _xy(
+                self._composition(BinodalBranch.EXTRACT, root)
+            )
+            if not any(
+                hypot(*tuple(a - b for a, b in zip(
+                    coordinate,
+                    coordinate_at(prior) if coordinate_at is not None else _xy(
+                        self._composition(BinodalBranch.EXTRACT, prior)
+                    ),
+                    strict=True,
+                ))) <= COORDINATE_TOL
+                for prior in roots
+            ):
+                roots.append(root)
+        return tuple(float(root) for root in roots)
+
+    def branch_intersections(
+        self, line: TernaryLine, branch: BinodalBranch, *, infinite: bool
+    ) -> tuple[BranchIntersection, ...]:
+        if not isinstance(infinite, bool):
+            raise TernaryEquilibriumError("Line extent flag must be boolean")
+        roots = self._roots(
+            lambda t: self._line_residual(line, branch, t),
+            lower=self._extrapolation_lower(BinodalBranch(branch)),
+            upper=self._extrapolation_upper(BinodalBranch(branch)),
+            coordinate_at=lambda t: _xy(self._composition(BinodalBranch(branch), t)),
+        )
+        result = []
+        for parameter in roots:
+            composition = self._composition(branch, parameter)
+            if not infinite and not point_on_segment(composition, line):
+                continue
+            result.append(BranchIntersection(branch, composition, abs(self._line_residual(line, branch, parameter))))
+        return tuple(result)
+
+    def composition_at_role_fraction(
+        self, branch: BinodalBranch, role: ComponentRole, fraction: float
+    ) -> TernaryComposition:
+        if isinstance(fraction, bool) or not isinstance(fraction, Real) or not isfinite(fraction) or not 0 <= fraction <= 1:
+            raise TernaryEquilibriumError("Requested role fraction must be between zero and one")
+        key = self.system.inputs.roles.key_for(role)
+        index = {"A": 0, "B": 1, "C": 2}[key.value]
+        roots = self._roots(
+            lambda t: self._composition(branch, t).as_tuple()[index] - fraction,
+            lower=self._extrapolation_lower(BinodalBranch(branch)),
+            upper=self._extrapolation_upper(BinodalBranch(branch)),
+            coordinate_at=lambda t: _xy(self._composition(BinodalBranch(branch), t)),
+        )
+        if not roots:
+            raise TernaryEquilibriumError("Requested role fraction does not intersect this branch")
+        if len(roots) != 1:
+            raise TernaryEquilibriumError("Requested role fraction has multiple branch intersections")
+        return self._composition(branch, roots[0])
+
+    def tie_line_through(self, point: TernaryComposition, query: TieLineQuery) -> ResolvedTieLine:
+        if not isinstance(point, TernaryComposition):
+            raise TernaryEquilibriumError("Tie-line query must be a physical composition")
+        if not isinstance(query, TieLineQuery):
+            raise TernaryEquilibriumError("Tie-line query type is invalid")
+        roots = self._roots(
+            lambda t: self._tie_residual(point, t),
+            coordinate_at=lambda t: (
+                *_xy(self._composition(BinodalBranch.EXTRACT, t)),
+                *_xy(self._composition(BinodalBranch.RAFFINATE, t)),
+            ),
+        )
+        matches = []
+        for t in roots:
+            extract = self._composition(BinodalBranch.EXTRACT, t)
+            raffinate = self._composition(BinodalBranch.RAFFINATE, t)
+            tie = TernaryLine(extract, raffinate)
+            if query is TieLineQuery.SEGMENT and not point_on_segment(point, tie):
+                continue
+            origin = (
+                TieLineOrigin.EXPERIMENTAL if t in self.parameter_values
+                else TieLineOrigin.EXTRAPOLATED if t < 0.0
+                else TieLineOrigin.EXTRAPOLATED if t > 1.0
+                else TieLineOrigin.INTERPOLATED
+            )
+            matches.append(ResolvedTieLine(extract, raffinate, origin, point, t))
+        if not matches:
+            raise TernaryEquilibriumError("No equilibrium tie line passes through the requested point")
+        if len(matches) > 1:
+            raise TernaryEquilibriumError("Several equilibrium tie lines pass through the requested point")
+        return matches[0]
+
+    def _tie_residual(self, point: TernaryComposition, parameter: float) -> float:
+        extract = ternary_to_cartesian(self._composition(BinodalBranch.EXTRACT, parameter))
+        raffinate = ternary_to_cartesian(self._composition(BinodalBranch.RAFFINATE, parameter))
+        query = ternary_to_cartesian(point)
+        dx, dy = raffinate.x - extract.x, raffinate.y - extract.y
+        length = hypot(dx, dy)
+        if length <= COORDINATE_TOL:
+            raise TernaryEquilibriumError("Tie line degenerates at this equilibrium parameter")
+        return (dx * (query.y - extract.y) - dy * (query.x - extract.x)) / length

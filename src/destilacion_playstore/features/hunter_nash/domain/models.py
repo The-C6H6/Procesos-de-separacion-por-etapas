@@ -196,6 +196,7 @@ class TernaryEquilibriumSystem:
     ordering_audit: TieLineOrderingAudit
     plait_point: PlaitPoint | None
     warnings: tuple[str, ...] = ()
+    plait_continuation_reliable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
