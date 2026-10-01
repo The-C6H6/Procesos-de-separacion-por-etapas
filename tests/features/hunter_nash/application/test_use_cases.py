@@ -67,12 +67,20 @@ def test_preparation_builds_one_shared_model_and_calculations_keep_system_audit(
         0.2,
     )
 
-    received_models = []
+    received_calls = []
 
-    def calculate_column(received_model, inputs):
-        received_models.append(received_model)
+    def calculate_stage(received_model, inputs):
+        received_calls.append((received_model, inputs))
         return SimpleNamespace(system=received_model.system)
 
+    def calculate_column(received_model, inputs):
+        received_calls.append((received_model, inputs))
+        return SimpleNamespace(system=received_model.system)
+
+    monkeypatch.setattr(
+        "destilacion_playstore.features.hunter_nash.application.calculate_single_stage.solve_single_stage",
+        calculate_stage,
+    )
     monkeypatch.setattr(
         "destilacion_playstore.features.hunter_nash.application.calculate_hunter_nash.solve_hunter_nash",
         calculate_column,
@@ -83,7 +91,9 @@ def test_preparation_builds_one_shared_model_and_calculations_keep_system_audit(
 
     assert calls == [smooth_ternary_inputs]
     assert isinstance(model, TernaryEquilibriumModel)
-    assert received_models == [model]
+    assert [received_model for received_model, _ in received_calls] == [model, model]
+    assert received_calls[0][1] is stage_inputs
+    assert received_calls[1][1] is column_inputs
     assert stage_result.system is model.system
     assert column_result.system is model.system
 
