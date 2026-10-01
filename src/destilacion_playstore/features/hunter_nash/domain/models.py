@@ -364,6 +364,28 @@ class HunterNashStage:
     residuals_kg_h: tuple[float, float, float] = (0.0, 0.0, 0.0)
     extract_flow_kg_h: float | None = None
     raffinate_flow_kg_h: float | None = None
+    global_balance_residual_kg_h: float = 0.0
+    next_extract: TernaryComposition | None = None
+    operating_line_parameter: float | None = None
+    intersection_residual: float | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
+            raise ValueError("Hunter-Nash stage number must be a positive integer")
+        if not isinstance(self.extract, TernaryComposition) or not isinstance(self.raffinate, TernaryComposition):
+            raise ValueError("Hunter-Nash stages require physical extract and raffinate compositions")
+        if self.next_extract is not None and not isinstance(self.next_extract, TernaryComposition):
+            raise ValueError("Next extract must be a physical composition")
+        if len(self.residuals_kg_h) != 3 or any(
+            isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
+            for value in (*self.residuals_kg_h, self.global_balance_residual_kg_h)
+        ):
+            raise ValueError("Stage balance residuals must be finite")
+        for flow in (self.extract_flow_kg_h, self.raffinate_flow_kg_h):
+            if flow is not None and (
+                isinstance(flow, bool) or not isinstance(flow, Real) or not isfinite(flow) or flow < 0.0
+            ):
+                raise ValueError("Stage phase flows must be finite and nonnegative")
 
 
 @dataclass(frozen=True, slots=True)
