@@ -14,6 +14,30 @@ class CalculationError(ValueError):
     """Base class for controlled calculation failures."""
 
 
+class TernaryValidationError(CalculationError):
+    """Raised when ternary extraction inputs violate domain constraints."""
+
+
+class TernaryGeometryError(CalculationError):
+    """Raised when a required ternary geometric construction is invalid."""
+
+
+class TernaryEquilibriumError(CalculationError):
+    """Raised when ternary equilibrium data cannot support a calculation."""
+
+
+class UnreachableRaffinateTargetError(CalculationError):
+    """Raised when equilibrium stepping cannot reach the raffinate target."""
+
+
+class InsufficientSolventError(CalculationError):
+    """Raised when the supplied solvent flow is below the feasible minimum."""
+
+
+class HunterNashStageLimitError(CalculationError):
+    """Raised when Hunter-Nash stepping exceeds the configured stage limit."""
+
+
 class InvalidPressureError(CalculationError):
     """Raised when pressure is not finite and positive."""
 
