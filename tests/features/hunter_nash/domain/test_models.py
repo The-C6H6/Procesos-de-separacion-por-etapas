@@ -3,6 +3,7 @@ import pytest
 from destilacion_playstore.features.hunter_nash.domain.models import (
     CandidateRejectionReason,
     CandidateStatus,
+    CartesianPoint,
     ComponentKey,
     ComponentNames,
     ComponentRole,
@@ -99,7 +100,7 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
         composition,
         composition,
         (),
-        composition,
+        CartesianPoint(-0.1, -(3**0.5) / 10),
     )
 
     assert SingleStageResult.__dataclass_params__.frozen

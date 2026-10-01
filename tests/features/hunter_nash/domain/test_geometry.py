@@ -1,8 +1,6 @@
 import pytest
 
 from destilacion_playstore.features.hunter_nash.domain.geometry import (
-    CartesianPoint,
-    TernaryGeometryError,
     cartesian_to_ternary,
     collinearity_residual,
     lever_rule_flows,
@@ -10,8 +8,12 @@ from destilacion_playstore.features.hunter_nash.domain.geometry import (
     line_parameter,
     point_on_segment,
     ternary_to_cartesian,
+    ternary_line_to_cartesian,
 )
+from destilacion_playstore.core.exceptions import TernaryGeometryError
 from destilacion_playstore.features.hunter_nash.domain.models import (
+    CartesianLine,
+    CartesianPoint,
     TernaryComposition,
     TernaryLine,
 )
@@ -50,7 +52,7 @@ def test_line_intersection_finds_composition_inside_both_segments():
         TernaryLine(TernaryComposition(0.5, 0.5, 0.0), TernaryComposition(0.0, 0.5, 0.5)),
         TernaryLine(TernaryComposition(0.5, 0.0, 0.5), TernaryComposition(0.0, 1.0, 0.0)),
     )
-    assert result.as_tuple() == pytest.approx((0.25, 0.5, 0.25))
+    assert cartesian_to_ternary(result).as_tuple() == pytest.approx((0.25, 0.5, 0.25))
 
 
 def test_line_intersection_returns_intersection_outside_finite_segments():
@@ -58,7 +60,42 @@ def test_line_intersection_returns_intersection_outside_finite_segments():
         TernaryLine(TernaryComposition(0.8, 0.2, 0.0), TernaryComposition(0.6, 0.4, 0.0)),
         TernaryLine(TernaryComposition(0.6, 0.3, 0.1), TernaryComposition(0.7, 0.1, 0.2)),
     )
-    assert result.as_tuple() == pytest.approx((0.5, 0.5, 0.0))
+    assert cartesian_to_ternary(result).as_tuple() == pytest.approx((0.5, 0.5, 0.0))
+
+
+def test_line_intersection_preserves_crossing_outside_simplex_as_cartesian_point():
+    first = TernaryLine(TernaryComposition(0.8, 0.2, 0.0), TernaryComposition(0.6, 0.4, 0.0))
+    second = TernaryLine(TernaryComposition(0.2, 0.6, 0.2), TernaryComposition(0.6, 0.0, 0.4))
+
+    result = line_intersection(first, second)
+
+    assert isinstance(result, CartesianPoint)
+    assert (result.x, result.y) == pytest.approx((-0.1, -(3**0.5) / 10))
+    with pytest.raises(TernaryGeometryError):
+        cartesian_to_ternary(result)
+
+
+def test_ternary_line_has_explicit_cartesian_line_conversion():
+    line = TernaryLine(TernaryComposition(0.2, 0.3, 0.5), TernaryComposition(0.1, 0.7, 0.2))
+
+    cartesian_line = ternary_line_to_cartesian(line)
+
+    assert cartesian_line == CartesianLine(ternary_to_cartesian(line.start), ternary_to_cartesian(line.end))
+
+
+def test_cartesian_line_can_use_an_exterior_operating_point():
+    raffinate = TernaryComposition(0.6, 0.4, 0.0)
+    exterior_operating_point = CartesianPoint(-0.1, -(3**0.5) / 10)
+    line_to_exterior_point = CartesianLine(
+        ternary_to_cartesian(raffinate), exterior_operating_point
+    )
+    solvent_edge = TernaryLine(
+        TernaryComposition(1.0, 0.0, 0.0), TernaryComposition(0.0, 0.0, 1.0)
+    )
+
+    crossing = line_intersection(line_to_exterior_point, solvent_edge)
+
+    assert (crossing.x, crossing.y) == pytest.approx((0.5, (3**0.5) / 2))
 
 
 def test_collinearity_residual_is_zero_for_points_on_line():
@@ -102,7 +139,7 @@ def test_lever_rule_rejects_mixture_outside_extract_raffinate_segment():
 
 @pytest.mark.parametrize("flow", [0.0, float("nan")])
 def test_lever_rule_rejects_nonpositive_or_nonfinite_total_flow(flow):
-    with pytest.raises((TernaryGeometryError, ValueError)):
+    with pytest.raises(TernaryGeometryError):
         lever_rule_flows(
             flow,
             TernaryComposition(0.5, 0.3, 0.2),

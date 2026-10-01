@@ -1,10 +1,11 @@
 """Pure coordinate geometry and material-balance helpers for ternary systems."""
 
-from dataclasses import dataclass
 from math import isfinite, sqrt
 from numbers import Real
 
-from .models import TernaryComposition, TernaryLine
+from destilacion_playstore.core.exceptions import TernaryGeometryError
+
+from .models import CartesianLine, CartesianPoint, TernaryComposition, TernaryLine
 from .tolerances import (
     BALANCE_ABS_TOL_KG_H,
     BALANCE_REL_TOL,
@@ -12,27 +13,6 @@ from .tolerances import (
     COORDINATE_TOL,
     GEOMETRIC_RESIDUAL_TOL,
 )
-
-
-class TernaryGeometryError(ValueError):
-    """Raised when a ternary geometric or lever-rule operation is undefined."""
-
-
-@dataclass(frozen=True, slots=True)
-class CartesianPoint:
-    """A finite point in the Cartesian plane."""
-
-    x: float
-    y: float
-
-    def __post_init__(self) -> None:
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, Real)
-            or not isfinite(value)
-            for value in (self.x, self.y)
-        ):
-            raise ValueError("Cartesian coordinates must be finite numbers")
 
 
 _TRIANGLE_HEIGHT = sqrt(3.0) / 2.0
@@ -59,19 +39,24 @@ def cartesian_to_ternary(point: CartesianPoint) -> TernaryComposition:
     return TernaryComposition(*fractions)
 
 
-def _vector(line: TernaryLine) -> tuple[float, float]:
-    start = ternary_to_cartesian(line.start)
-    end = ternary_to_cartesian(line.end)
-    return end.x - start.x, end.y - start.y
+def ternary_line_to_cartesian(line: TernaryLine) -> CartesianLine:
+    """Convert physical ternary endpoints to a Cartesian line explicitly."""
+    return CartesianLine(ternary_to_cartesian(line.start), ternary_to_cartesian(line.end))
 
 
 def _cross(first: tuple[float, float], second: tuple[float, float]) -> float:
     return first[0] * second[1] - first[1] * second[0]
 
 
-def _nondegenerate(line: TernaryLine) -> tuple[CartesianPoint, tuple[float, float]]:
-    start = ternary_to_cartesian(line.start)
-    direction = _vector(line)
+def _nondegenerate(
+    line: TernaryLine | CartesianLine,
+) -> tuple[CartesianPoint, tuple[float, float]]:
+    cartesian_line = ternary_line_to_cartesian(line) if isinstance(line, TernaryLine) else line
+    start = cartesian_line.start
+    direction = (
+        cartesian_line.end.x - start.x,
+        cartesian_line.end.y - start.y,
+    )
     length = sqrt(direction[0] ** 2 + direction[1] ** 2)
     if length <= COORDINATE_TOL:
         raise TernaryGeometryError("Line endpoints must be distinct")
@@ -104,8 +89,11 @@ def point_on_segment(point: TernaryComposition, line: TernaryLine) -> bool:
     )
 
 
-def line_intersection(first: TernaryLine, second: TernaryLine) -> TernaryComposition:
-    """Intersect infinite lines and return their ternary composition."""
+def line_intersection(
+    first: TernaryLine | CartesianLine,
+    second: TernaryLine | CartesianLine,
+) -> CartesianPoint:
+    """Intersect infinite lines and return the finite Cartesian crossing point."""
     first_start, first_direction = _nondegenerate(first)
     second_start, second_direction = _nondegenerate(second)
     denominator = _cross(first_direction, second_direction)
@@ -119,7 +107,7 @@ def line_intersection(first: TernaryLine, second: TernaryLine) -> TernaryComposi
         first_start.x + parameter * first_direction[0],
         first_start.y + parameter * first_direction[1],
     )
-    return cartesian_to_ternary(point)
+    return point
 
 
 def lever_rule_flows(

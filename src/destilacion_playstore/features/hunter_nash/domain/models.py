@@ -82,6 +82,23 @@ class TernaryComposition:
 
 
 @dataclass(frozen=True, slots=True)
+class CartesianPoint:
+    """A finite point in the diagram plane, including points outside the simplex."""
+
+    x: float
+    y: float
+
+    def __post_init__(self) -> None:
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, Real)
+            or not isfinite(value)
+            for value in (self.x, self.y)
+        ):
+            raise ValueError("Cartesian coordinates must be finite numbers")
+
+
+@dataclass(frozen=True, slots=True)
 class ComponentNames:
     a: str
     b: str
@@ -185,6 +202,12 @@ class TernaryLine:
 
 
 @dataclass(frozen=True, slots=True)
+class CartesianLine:
+    start: CartesianPoint
+    end: CartesianPoint
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedTieLine:
     extract: TernaryComposition
     raffinate: TernaryComposition
@@ -279,7 +302,7 @@ class HunterNashResult:
     mixture: TernaryComposition
     first_extract: TernaryComposition
     stages: tuple[HunterNashStage, ...]
-    operating_point: TernaryComposition
+    operating_point: CartesianPoint
     warnings: tuple[str, ...] = ()
 
     @property
