@@ -184,6 +184,10 @@ class TieLineOrderingAudit:
     extract_parameters: tuple[float, ...]
     raffinate_parameters: tuple[float, ...]
     warnings: tuple[str, ...] = ()
+    ordered_tie_lines: tuple[ExperimentalTieLine, ...] = ()
+    direction: str = "forward"
+    joint_distances: tuple[float, ...] = ()
+    source_row_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
