@@ -23,3 +23,9 @@ Coverage includes weighted mixing, phase flow split, total and component residua
 ## Concerns
 
 No Task 5 contract blocker. The worktree already contained unrelated untracked pytest temporary directories; they were left untouched and excluded from the commit.
+
+## Review fix — round 1/5
+
+Strengthened the weighted-mixing regression to use 120 kg/h feed at the extract endpoint and 80 kg/h solvent at the raffinate endpoint. The test now asserts the component-wise weighted mixture, the recovered 120/80 kg/h extract/raffinate flows, and exactly one call to the real `tie_line_through` implementation with that mixture and `TieLineQuery.SEGMENT`. The method is wrapped for observation and still performs the actual equilibrium resolution.
+
+Verification: focal single-stage tests 10 passed; Hunter–Nash domain tests 119 passed; full suite 443 passed (cache disabled, fresh external basetemp).

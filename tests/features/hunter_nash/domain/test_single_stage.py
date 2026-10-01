@@ -17,6 +17,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     SingleStageInputs,
     TernaryComposition,
     TieLineOrigin,
+    TieLineQuery,
 )
 
 
@@ -30,25 +31,40 @@ def stage_case(smooth_ternary_inputs):
     return model, inputs, extract, raffinate
 
 
-def test_single_stage_mass_balances_configurable_solvent_and_phase_flows(stage_case):
+def test_single_stage_mass_balances_configurable_solvent_and_phase_flows(stage_case, monkeypatch):
     from destilacion_playstore.features.hunter_nash.domain.single_stage import solve_single_stage
 
     model, inputs, extract, raffinate = stage_case
     original_system = model.system
+    inputs = replace(inputs, feed_flow_kg_h=120.0, solvent_flow_kg_h=80.0)
+    expected_mixture = TernaryComposition(
+        *(
+            (120.0 * feed_fraction + 80.0 * solvent_fraction) / 200.0
+            for feed_fraction, solvent_fraction in zip(
+                extract.as_tuple(), raffinate.as_tuple(), strict=True
+            )
+        )
+    )
+    tie_line_through = model.tie_line_through
+    tie_line_calls = []
+
+    def observe_tie_line_call(point, query):
+        tie_line_calls.append((point, query))
+        return tie_line_through(point, query)
+
+    monkeypatch.setattr(model, "tie_line_through", observe_tie_line_call)
 
     result = solve_single_stage(model, inputs)
 
-    expected_mixture = TernaryComposition(
-        *( (left + right) / 2 for left, right in zip(extract.as_tuple(), raffinate.as_tuple(), strict=True) )
-    )
-    assert result.mixture == expected_mixture
+    assert result.mixture.as_tuple() == pytest.approx(expected_mixture.as_tuple())
+    assert tie_line_calls == [(expected_mixture, TieLineQuery.SEGMENT)]
     assert result.inputs is inputs
     assert result.system is original_system
     assert result.equilibrium_line.extract.as_tuple() == pytest.approx(extract.as_tuple())
     assert result.equilibrium_line.raffinate.as_tuple() == pytest.approx(raffinate.as_tuple())
     assert result.equilibrium_line.origin is TieLineOrigin.INTERPOLATED
     assert result.extract_flow_kg_h + result.raffinate_flow_kg_h == pytest.approx(200.0)
-    assert (result.extract_flow_kg_h, result.raffinate_flow_kg_h) == pytest.approx((100.0, 100.0))
+    assert (result.extract_flow_kg_h, result.raffinate_flow_kg_h) == pytest.approx((120.0, 80.0))
     assert result.global_balance_residual == pytest.approx(0.0, abs=1e-8)
     assert result.component_balance_residuals == pytest.approx((0.0, 0.0, 0.0), abs=1e-8)
     assert result.warnings == ()
