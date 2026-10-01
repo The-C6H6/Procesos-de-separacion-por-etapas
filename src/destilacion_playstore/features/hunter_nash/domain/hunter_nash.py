@@ -129,7 +129,7 @@ def _build_initial_construction(
             raise TernaryGeometryError("M and R_N define a degenerate construction")
         return ((point.x - mixture_cartesian.x) * dx + (point.y - mixture_cartesian.y) * dy) / length2
 
-    forward = [item for item in e1_candidates if parameter(item.composition) <= COORDINATE_TOL]
+    forward = [item for item in e1_candidates if parameter(item.composition) < -COORDINATE_TOL]
     if not forward:
         raise TernaryGeometryError("M-R_N has no extract-branch intersection in the physical construction direction")
     e1_candidates = tuple(forward)
@@ -322,8 +322,10 @@ def solve_hunter_nash(
     stages = reconstruct_stage_flows(inputs, initial.operating_solvent_kg_h, stages)
     first_stage = stages[0]
     final_stage = stages[-1]
-    assert first_stage.extract_flow_kg_h is not None
-    assert final_stage.raffinate_flow_kg_h is not None
+    if first_stage.extract_flow_kg_h is None or final_stage.raffinate_flow_kg_h is None:
+        raise TernaryGeometryError(
+            "Countercurrent solver returned a missing reconstructed boundary flow"
+        )
     overall_global_residual = (
         inputs.feed_flow_kg_h
         + initial.operating_solvent_kg_h
