@@ -58,6 +58,12 @@ def _role_fraction(model: TernaryEquilibriumModel, point: TernaryComposition) ->
     return point.as_tuple()[{"A": 0, "B": 1, "C": 2}[key.value]]
 
 
+def _composition_distance(first: TernaryComposition, second: TernaryComposition) -> float:
+    first_point = ternary_to_cartesian(first)
+    second_point = ternary_to_cartesian(second)
+    return hypot(first_point.x - second_point.x, first_point.y - second_point.y)
+
+
 def locate_target_raffinate(
     model: TernaryEquilibriumModel, inputs: HunterNashInputs
 ) -> TernaryComposition:
@@ -143,6 +149,7 @@ def _build_initial_construction(
 
 def _step_stages(
     model: TernaryEquilibriumModel,
+    feed: TernaryComposition,
     first_extract: TernaryComposition,
     target_raffinate: TernaryComposition,
     operating_point: CartesianPoint,
@@ -151,20 +158,28 @@ def _step_stages(
     current_extract = first_extract
     stages: list[HunterNashStage] = []
     seen = {ternary_to_cartesian(first_extract)}
-    previous_raffinate_fraction = _role_fraction(model, first_extract)
+    previous_raffinate_fraction = _role_fraction(model, feed)
     for number in range(1, MAX_HUNTER_NASH_STAGES + 1):
         tie = model.tie_line_through(current_extract, TieLineQuery.SEGMENT)
+        equilibrium_residual = _composition_distance(current_extract, tie.extract)
+        if equilibrium_residual > COORDINATE_TOL:
+            raise TernaryEquilibriumError(
+                "Resolved equilibrium tie line does not contain the current extract point"
+            )
         raffinate_fraction = _role_fraction(model, tie.raffinate)
         if raffinate_fraction >= previous_raffinate_fraction - PROGRESS_TOL:
             raise UnreachableRaffinateTargetError("Hunter-Nash raffinate stepping lost extraction progress")
-        stages.append(HunterNashStage(
-            number,
-            current_extract,
-            tie.raffinate,
-            tie_line_origin=tie.origin,
-            tie_line_parameter=tie.parameter,
-        ))
-        if raffinate_fraction <= target_solute + PROGRESS_TOL:
+        is_final = raffinate_fraction <= target_solute + PROGRESS_TOL
+        if is_final:
+            stages.append(HunterNashStage(
+                number,
+                current_extract,
+                tie.raffinate,
+                tie_line_origin=tie.origin,
+                tie_line_parameter=tie.parameter,
+                equilibrium_residual=equilibrium_residual,
+                is_final=True,
+            ))
             return tuple(stages)
         previous_raffinate_fraction = raffinate_fraction
 
@@ -192,12 +207,19 @@ def _step_stages(
         next_point = ternary_to_cartesian(next_intersection.composition)
         if any(hypot(next_point.x - prior.x, next_point.y - prior.y) <= CYCLE_COORDINATE_TOL for prior in seen):
             raise UnreachableRaffinateTargetError("Hunter-Nash stepping repeated a previous extract point")
-        stages[-1] = replace(
-            stages[-1],
+        stages.append(HunterNashStage(
+            number,
+            current_extract,
+            tie.raffinate,
+            tie_line_origin=tie.origin,
+            tie_line_parameter=tie.parameter,
+            equilibrium_residual=equilibrium_residual,
+            is_final=False,
             next_extract=next_intersection.composition,
+            operating_point=operating_point,
             operating_line_parameter=min(valid, key=lambda pair: pair[0])[0],
-            intersection_residual=next_intersection.residual,
-        )
+            geometric_residual=next_intersection.residual,
+        ))
         seen.add(next_point)
         current_extract = next_intersection.composition
     raise HunterNashStageLimitError(f"Hunter-Nash exceeded {MAX_HUNTER_NASH_STAGES} integer stages")
@@ -219,6 +241,22 @@ def reconstruct_stage_flows(
         or operating_solvent_kg_h <= 0.0
     ):
         raise TernaryValidationError("Operating solvent flow must be finite and positive")
+    if any(stage.number != index + 1 for index, stage in enumerate(stages)):
+        raise TernaryValidationError("Hunter-Nash stage numbers must be sequential from one")
+    if any(stage.is_final for stage in stages[:-1]) or not stages[-1].is_final:
+        raise TernaryValidationError("Only the last Hunter-Nash stage can be final")
+    prior_operating_point: CartesianPoint | None = None
+    for index, stage in enumerate(stages[:-1]):
+        if stage.next_extract is None or stage.operating_point is None:
+            raise TernaryValidationError("Nonfinal stages require a complete operating construction")
+        if prior_operating_point is not None and hypot(
+            stage.operating_point.x - prior_operating_point.x,
+            stage.operating_point.y - prior_operating_point.y,
+        ) > COORDINATE_TOL:
+            raise TernaryGeometryError("The operating point must remain fixed across all stages")
+        prior_operating_point = stage.operating_point
+        if _composition_distance(stage.next_extract, stages[index + 1].extract) > COORDINATE_TOL:
+            raise TernaryEquilibriumError("A stage next-extract audit does not match the following stage")
     count = len(stages)
     size = 2 * count
     matrix = np.zeros((3 * count, size), dtype=float)
@@ -280,8 +318,39 @@ def solve_hunter_nash(
     """Solve target location, operating construction, integer stages, and audited flows."""
     target = locate_target_raffinate(model, inputs)
     initial = _build_initial_construction(model, inputs, target)
-    stages = _step_stages(model, initial.first_extract, target, initial.operating_point)
+    stages = _step_stages(model, inputs.feed, initial.first_extract, target, initial.operating_point)
     stages = reconstruct_stage_flows(inputs, initial.operating_solvent_kg_h, stages)
+    first_stage = stages[0]
+    final_stage = stages[-1]
+    assert first_stage.extract_flow_kg_h is not None
+    assert final_stage.raffinate_flow_kg_h is not None
+    overall_global_residual = (
+        inputs.feed_flow_kg_h
+        + initial.operating_solvent_kg_h
+        - first_stage.extract_flow_kg_h
+        - final_stage.raffinate_flow_kg_h
+    )
+    overall_component_residuals = tuple(
+        inputs.feed_flow_kg_h * feed_fraction
+        + initial.operating_solvent_kg_h * solvent_fraction
+        - first_stage.extract_flow_kg_h * extract_fraction
+        - final_stage.raffinate_flow_kg_h * raffinate_fraction
+        for feed_fraction, solvent_fraction, extract_fraction, raffinate_fraction in zip(
+            inputs.feed.as_tuple(),
+            inputs.solvent.as_tuple(),
+            first_stage.extract.as_tuple(),
+            final_stage.raffinate.as_tuple(),
+            strict=True,
+        )
+    )
+    overall_tolerance = max(
+        BALANCE_ABS_TOL_KG_H,
+        BALANCE_REL_TOL * (inputs.feed_flow_kg_h + initial.operating_solvent_kg_h),
+    )
+    if abs(overall_global_residual) > overall_tolerance or any(
+        abs(value) > overall_tolerance for value in overall_component_residuals
+    ):
+        raise TernaryGeometryError("Overall Hunter-Nash column balances exceed configured tolerance")
     warnings = list(model.system.warnings)
     warnings.extend(initial.minimum_solvent.warnings)
     if any(stage.tie_line_origin is TieLineOrigin.EXTRAPOLATED for stage in stages):
@@ -297,4 +366,6 @@ def solve_hunter_nash(
         stages,
         initial.operating_point,
         tuple(dict.fromkeys(warnings)),
+        overall_global_residual,
+        overall_component_residuals,
     )

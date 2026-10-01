@@ -5,7 +5,7 @@ from enum import StrEnum
 from math import isfinite
 from numbers import Real
 
-from .tolerances import COMPOSITION_TOL, flow_values_within_tolerance
+from .tolerances import COORDINATE_TOL, COMPOSITION_TOL, flow_values_within_tolerance
 
 
 class ComponentKey(StrEnum):
@@ -366,16 +366,62 @@ class HunterNashStage:
     raffinate_flow_kg_h: float | None = None
     global_balance_residual_kg_h: float = 0.0
     next_extract: TernaryComposition | None = None
+    operating_point: CartesianPoint | None = None
     operating_line_parameter: float | None = None
-    intersection_residual: float | None = None
+    geometric_residual: float | None = None
+    equilibrium_residual: float | None = None
+    is_final: bool = True
 
     def __post_init__(self) -> None:
         if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
             raise ValueError("Hunter-Nash stage number must be a positive integer")
         if not isinstance(self.extract, TernaryComposition) or not isinstance(self.raffinate, TernaryComposition):
             raise ValueError("Hunter-Nash stages require physical extract and raffinate compositions")
+        if not isinstance(self.tie_line_origin, TieLineOrigin):
+            raise ValueError("Hunter-Nash stages require equilibrium provenance")
+        if (
+            isinstance(self.tie_line_parameter, bool)
+            or not isinstance(self.tie_line_parameter, Real)
+            or not isfinite(self.tie_line_parameter)
+        ):
+            raise ValueError("Hunter-Nash stages require a finite equilibrium parameter")
+        if not isinstance(self.is_final, bool):
+            raise ValueError("Final-stage flag must be boolean")
         if self.next_extract is not None and not isinstance(self.next_extract, TernaryComposition):
             raise ValueError("Next extract must be a physical composition")
+        if self.operating_point is not None and not isinstance(self.operating_point, CartesianPoint):
+            raise ValueError("Stage operating point must be Cartesian")
+        for name, residual in (
+            ("equilibrium", self.equilibrium_residual),
+            ("geometric", self.geometric_residual),
+        ):
+            if residual is not None and (
+                isinstance(residual, bool)
+                or not isinstance(residual, Real)
+                or not isfinite(residual)
+                or residual < 0.0
+            ):
+                raise ValueError(f"Stage {name} residual must be finite and nonnegative")
+        if self.equilibrium_residual is None:
+            raise ValueError("Hunter-Nash stages require an equilibrium residual")
+        operating_audit = (
+            self.next_extract,
+            self.operating_point,
+            self.operating_line_parameter,
+            self.geometric_residual,
+        )
+        if self.is_final and any(value is not None for value in operating_audit):
+            raise ValueError("Final Hunter-Nash stage cannot store a fractional or next-stage construction")
+        if not self.is_final and any(value is None for value in operating_audit):
+            raise ValueError("Nonfinal Hunter-Nash stages require complete operating-line audit data")
+        if self.operating_line_parameter is not None and (
+            isinstance(self.operating_line_parameter, bool)
+            or not isinstance(self.operating_line_parameter, Real)
+            or not isfinite(self.operating_line_parameter)
+        ):
+            raise ValueError("Operating-line parameter must be finite")
+        if self.operating_line_parameter is not None and self.operating_line_parameter < 1.0 - COORDINATE_TOL:
+            raise ValueError("Operating-line intersection must lie beyond the fixed operating point")
         if len(self.residuals_kg_h) != 3 or any(
             isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
             for value in (*self.residuals_kg_h, self.global_balance_residual_kg_h)
@@ -400,6 +446,16 @@ class HunterNashResult:
     stages: tuple[HunterNashStage, ...]
     operating_point: CartesianPoint
     warnings: tuple[str, ...] = ()
+    overall_global_balance_residual_kg_h: float = 0.0
+    overall_component_balance_residuals_kg_h: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    def __post_init__(self) -> None:
+        values = (self.overall_global_balance_residual_kg_h, *self.overall_component_balance_residuals_kg_h)
+        if len(self.overall_component_balance_residuals_kg_h) != 3 or any(
+            isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
+            for value in values
+        ):
+            raise ValueError("Overall Hunter-Nash balance residuals must be finite")
 
     @property
     def stage_count(self) -> int:
