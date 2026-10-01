@@ -181,8 +181,7 @@ class TernarySystemInputs:
 @dataclass(frozen=True, slots=True)
 class TieLineOrderingAudit:
     original_to_ordered_indices: tuple[int, ...]
-    extract_parameters: tuple[float, ...]
-    raffinate_parameters: tuple[float, ...]
+    parameters: tuple[float, ...]
     warnings: tuple[str, ...] = ()
     ordered_tie_lines: tuple[ExperimentalTieLine, ...] = ()
     direction: str = "forward"

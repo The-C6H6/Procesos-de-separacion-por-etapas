@@ -34,9 +34,8 @@ def shuffled_ternary_system(smooth_ternary_inputs) -> TernaryEquilibriumSystem:
         inputs=smooth_ternary_inputs,
         ordered_tie_lines=tuple(reversed(smooth_ternary_inputs.tie_lines)),
         ordering_audit=TieLineOrderingAudit(
-            (2, 1, 0),
-            (0.0, 0.5, 1.0),
-            (0.0, 0.5, 1.0),
+            original_to_ordered_indices=(2, 1, 0),
+            parameters=(0.0, 0.5, 1.0),
             ordered_tie_lines=tuple(reversed(smooth_ternary_inputs.tie_lines)),
             direction="reverse",
             joint_distances=(0.2, 0.2),

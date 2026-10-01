@@ -3,11 +3,18 @@ import pytest
 from destilacion_playstore.core.exceptions import TernaryEquilibriumError
 from destilacion_playstore.features.hunter_nash.domain.models import (
     CartesianPoint,
+    ComponentKey,
+    ComponentNames,
+    ComponentRoleMap,
     ExperimentalTieLine,
     TernaryComposition,
+    TernarySystemInputs,
 )
 from destilacion_playstore.features.hunter_nash.domain.geometry import cartesian_to_ternary
-from destilacion_playstore.features.hunter_nash.domain.ordering import order_tie_lines
+from destilacion_playstore.features.hunter_nash.domain.ordering import (
+    _validate_crossings,
+    order_tie_lines,
+)
 
 
 def composition(a, b, c):
@@ -50,8 +57,19 @@ def test_ordering_preserves_extract_raffinate_pairing_and_reports_joint_distance
     assert audit.direction in {"forward", "reverse"}
     assert len(audit.joint_distances) == len(lines) - 1
     assert all(distance > 0 for distance in audit.joint_distances)
-    assert audit.extract_parameters == pytest.approx((0.0, 0.5, 1.0))
-    assert audit.raffinate_parameters == pytest.approx((0.0, 0.5, 1.0))
+    assert audit.parameters == pytest.approx((0.0, 0.5, 1.0))
+
+
+def test_ordering_parameters_use_joint_distance_when_branch_advances_differ():
+    asymmetric = (
+        ExperimentalTieLine(point(0.25, 0.1), point(0.45, 0.3)),
+        ExperimentalTieLine(point(0.35, 0.1), point(0.55, 0.3)),
+        ExperimentalTieLine(point(0.55, 0.1), point(0.6, 0.3)),
+    )
+
+    audit = order_tie_lines(asymmetric)
+
+    assert audit.parameters == pytest.approx((0.0, 4 / 9, 1.0))
 
 
 def test_explicit_plait_point_orients_nearest_pair_as_terminal(lines):
@@ -71,6 +89,59 @@ def test_absent_plait_orients_toward_minimum_phase_branch_separation(lines):
         for line in audit.ordered_tie_lines
     ]
     assert distances[-1] == min(distances)
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 2, 0)])
+def test_equal_endpoint_separation_rejects_orientation_independent_of_row_order(order):
+    equally_separated = tuple(
+        ExperimentalTieLine(point(0.3, y), point(0.7, y))
+        for y in (0.1, 0.2, 0.3)
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="orientation is ambiguous"):
+        order_tie_lines(tuple(equally_separated[index] for index in order))
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 2, 0)])
+def test_equally_near_plait_endpoints_reject_orientation_independent_of_row_order(order):
+    symmetric = tuple(
+        ExperimentalTieLine(point(0.3, y), point(0.7, y))
+        for y in (0.1, 0.2, 0.3)
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="orientation is ambiguous"):
+        order_tie_lines(
+            tuple(symmetric[index] for index in order),
+            plait_point=point(0.5, 0.2),
+        )
+
+
+def test_two_component_role_maps_do_not_change_geometric_order(lines):
+    first_inputs = TernarySystemInputs(
+        ComponentNames("A", "B", "C"),
+        ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+        lines,
+    )
+    second_inputs = TernarySystemInputs(
+        ComponentNames("A", "B", "C"),
+        ComponentRoleMap(ComponentKey.C, ComponentKey.A, ComponentKey.B),
+        lines,
+    )
+
+    first_order = order_tie_lines(first_inputs.tie_lines)
+    second_order = order_tie_lines(second_inputs.tie_lines)
+
+    assert first_order.ordered_tie_lines == second_order.ordered_tie_lines
+
+
+def test_self_intersecting_equilibrium_branch_is_rejected():
+    bow_tie = tuple(
+        ExperimentalTieLine(point(x, y), point(x + 0.15, y))
+        for x, y in ((0.3, 0.1), (0.6, 0.3), (0.3, 0.3), (0.6, 0.1))
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="branch self-intersects"):
+        _validate_crossings(bow_tie)
 
 
 def test_duplicate_tie_lines_are_rejected(lines):
@@ -102,3 +173,8 @@ def test_two_materially_different_near_equal_paths_are_rejected(lines):
     )
     with pytest.raises(TernaryEquilibriumError, match="near-equal paths"):
         order_tie_lines(square)
+
+
+def test_ordering_requires_three_tie_lines(lines):
+    with pytest.raises(TernaryEquilibriumError, match="At least three"):
+        order_tie_lines(lines[:2])

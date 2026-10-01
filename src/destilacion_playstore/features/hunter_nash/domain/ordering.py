@@ -94,8 +94,8 @@ def order_tie_lines(
     ordering_tolerance: float = ORDERING_AMBIGUITY_TOL,
 ) -> TieLineOrderingAudit:
     """Order intact extract/raffinate pairs by their complete-graph MST path."""
-    if len(lines) < 2 or any(not isinstance(line, ExperimentalTieLine) for line in lines):
-        raise TernaryEquilibriumError("At least two complete experimental tie lines are required")
+    if len(lines) < 3 or any(not isinstance(line, ExperimentalTieLine) for line in lines):
+        raise TernaryEquilibriumError("At least three complete experimental tie lines are required")
     if (
         isinstance(ordering_tolerance, bool)
         or not isinstance(ordering_tolerance, Real)
@@ -165,12 +165,16 @@ def order_tie_lines(
             + _distance(raffinate_xy[index], plait_xy)
             for index in endpoints
         ]
+        if abs(proximity[0] - proximity[1]) <= ordering_tolerance:
+            raise TernaryEquilibriumError("Tie-line ordering orientation is ambiguous near the plait point")
         if proximity[0] < proximity[1]:
             canonical.reverse()
     else:
         separation = [
             _distance(extract_xy[index], raffinate_xy[index]) for index in endpoints
         ]
+        if abs(separation[0] - separation[1]) <= ordering_tolerance:
+            raise TernaryEquilibriumError("Tie-line ordering orientation is ambiguous")
         if separation[0] < separation[1]:
             canonical.reverse()
 
@@ -181,29 +185,19 @@ def order_tie_lines(
         + _distance(raffinate_xy[first], raffinate_xy[second])
         for first, second in zip(canonical, canonical[1:])
     )
-    extract_lengths = tuple(
-        _distance(extract_xy[first], extract_xy[second])
-        for first, second in zip(canonical, canonical[1:])
-    )
-    raffinate_lengths = tuple(
-        _distance(raffinate_xy[first], raffinate_xy[second])
-        for first, second in zip(canonical, canonical[1:])
-    )
-
-    def normalized_parameters(lengths: tuple[float, ...]) -> tuple[float, ...]:
-        total = sum(lengths)
-        if total == 0.0:
-            raise TernaryEquilibriumError("An equilibrium branch contains duplicate points")
-        cumulative = [0.0]
-        for length in lengths:
-            cumulative.append(cumulative[-1] + length / total)
-        return tuple(cumulative)
+    total_joint_distance = sum(joint_distances)
+    if total_joint_distance == 0.0:
+        raise TernaryEquilibriumError("Experimental tie-line pairs are duplicated")
+    cumulative_parameters = [0.0]
+    for distance in joint_distances:
+        cumulative_parameters.append(
+            cumulative_parameters[-1] + distance / total_joint_distance
+        )
 
     direction = "forward" if canonical[0] == min(endpoints) else "reverse"
     return TieLineOrderingAudit(
         original_to_ordered_indices=tuple(canonical),
-        extract_parameters=normalized_parameters(extract_lengths),
-        raffinate_parameters=normalized_parameters(raffinate_lengths),
+        parameters=tuple(cumulative_parameters),
         ordered_tie_lines=ordered,
         direction=direction,
         joint_distances=joint_distances,
