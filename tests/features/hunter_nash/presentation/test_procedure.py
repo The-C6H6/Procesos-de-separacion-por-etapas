@@ -1,0 +1,153 @@
+from dataclasses import replace
+
+from destilacion_playstore.features.hunter_nash.domain.equilibrium import build_equilibrium_system
+from destilacion_playstore.features.hunter_nash.domain.models import (
+    BinodalBranch,
+    CartesianPoint,
+    CandidateStatus,
+    ComponentKey,
+    ComponentNames,
+    ComponentRoleMap,
+    HunterNashInputs,
+    HunterNashResult,
+    HunterNashStage,
+    MinimumSolventCandidate,
+    MinimumSolventResult,
+    SingleStageInputs,
+    SolventMode,
+    TernaryComposition,
+    TieLineOrigin,
+)
+from destilacion_playstore.features.hunter_nash.domain.equilibrium import TernaryEquilibriumModel
+from destilacion_playstore.features.hunter_nash.domain.single_stage import solve_single_stage
+from destilacion_playstore.features.hunter_nash.presentation.procedure import (
+    build_pdf_procedure,
+    build_procedure,
+)
+
+
+def named_model(inputs):
+    return TernaryEquilibriumModel(
+        build_equilibrium_system(
+            replace(
+                inputs,
+                names=ComponentNames("Acetona", "TCE", "Agua"),
+                roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
+            )
+        )
+    )
+
+
+def hunter_nash_result(system):
+    first, second = system.ordered_tie_lines[:2]
+    point = CartesianPoint(1.05, -0.03)
+    stages = (
+        HunterNashStage(
+            1,
+            first.extract,
+            first.raffinate,
+            tie_line_origin=TieLineOrigin.EXTRAPOLATED,
+            tie_line_parameter=1.1,
+            next_extract=second.extract,
+            operating_point=point,
+            operating_line_parameter=1.4,
+            geometric_residual=0.0001,
+            equilibrium_residual=0.0002,
+            is_final=False,
+        ),
+        HunterNashStage(
+            2,
+            second.extract,
+            second.raffinate,
+            tie_line_origin=TieLineOrigin.EXPERIMENTAL,
+            tie_line_parameter=0.5,
+            equilibrium_residual=0.0003,
+        ),
+    )
+    candidate = MinimumSolventCandidate(
+        CandidateStatus.APPLICABLE,
+        first.extract,
+        TernaryComposition(0.3, 0.3, 0.4),
+        250.0,
+        0.0,
+    )
+    return HunterNashResult(
+        HunterNashInputs(
+            100.0,
+            TernaryComposition(0.4, 0.3, 0.3),
+            SolventMode.DIRECT,
+            300.0,
+            TernaryComposition(0.0, 0.0, 1.0),
+            0.2,
+        ),
+        system,
+        TernaryComposition(0.2, 0.2, 0.6),
+        MinimumSolventResult((candidate,), 250.0, 0),
+        300.0,
+        TernaryComposition(0.3, 0.2, 0.5),
+        first.extract,
+        stages,
+        point,
+        ("Controlled extrapolation was used.",),
+        0.001,
+        (0.001, -0.001, 0.0),
+    )
+
+
+def test_single_stage_procedure_covers_common_equilibrium_provenance_and_balances(smooth_ternary_inputs):
+    model = named_model(smooth_ternary_inputs)
+    extract = model.composition_at_parameter(BinodalBranch.EXTRACT, 0.25)
+    raffinate = model.composition_at_parameter(BinodalBranch.RAFFINATE, 0.25)
+    result = solve_single_stage(
+        model,
+        SingleStageInputs(100.0, extract, 100.0, raffinate),
+    )
+
+    procedure = build_procedure(result)
+
+    for section in (
+        "## Sistema común",
+        "## Orden experimental",
+        "## Punto de pliegue",
+        "## Interpolación y extrapolación",
+        "## Balance de materia de una etapa",
+    ):
+        assert section in procedure
+    assert "Acetona" in procedure and "TCE" in procedure and "Agua" in procedure
+    assert "Soluto: **B**" in procedure
+    assert "interpolada" in procedure
+    assert "experimental" in procedure
+    assert "kg/h" in procedure
+    assert f"{result.global_balance_residual:.6f}" in procedure
+
+
+def test_hunter_nash_screen_and_pdf_procedures_include_full_academic_audit(smooth_ternary_inputs):
+    model = named_model(smooth_ternary_inputs)
+    result = hunter_nash_result(model.system)
+
+    screen = build_procedure(result)
+    pdf = build_pdf_procedure(result)
+
+    for output in (screen, pdf):
+        for section in (
+            "## Sistema común",
+            "## Orden experimental",
+            "## Punto de pliegue",
+            "## Interpolación y extrapolación",
+            "## Balances de materia",
+            "## Solvente mínimo",
+            "## Construcción M, E₁ y P",
+            "## Escalonamiento Hunter–Nash",
+            "## Convención de etapas enteras",
+        ):
+            assert section in output
+        assert "Soluto: **B**" in output
+        assert "S_{min}" in output
+        assert "E_1" in output and "P" in output and "R_N" in output
+        assert "Etapa 1" in output and "Etapa 2" in output
+        assert "2 etapas" in output
+        assert "experimental" in output and "extrapolada" in output
+        assert "Controlled extrapolation was used." in output
+        assert "0.001000" in output
+
+    assert "visibilidad académica completa" in pdf
