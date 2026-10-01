@@ -6,6 +6,7 @@ from numbers import Real
 from destilacion_playstore.core.exceptions import TernaryValidationError
 
 from .models import (
+    ComponentRoleMap,
     HunterNashInputs,
     SingleStageInputs,
     TernaryComposition,
@@ -16,7 +17,7 @@ from .tolerances import COMPOSITION_TOL
 
 
 def composition_from_percentages(a: float, b: float, c: float) -> TernaryComposition:
-    """Convert percentages summing to 100 into internal mole/mass fractions."""
+    """Convert mass percentages (m/m) summing to 100 into fractions."""
     values = (a, b, c)
     if any(isinstance(value, bool) or not isinstance(value, Real) for value in values):
         raise TernaryValidationError("Las composiciones porcentuales deben ser numéricas")
@@ -41,6 +42,8 @@ def _positive_finite(value: float, label: str) -> None:
 
 def validate_system_inputs(inputs: TernarySystemInputs) -> None:
     """Validate component labels, roles, and the minimum complete tie-line set."""
+    if not isinstance(inputs.roles, ComponentRoleMap):
+        raise TernaryValidationError("La asignación de roles A/B/C no es válida")
     names = inputs.names.as_tuple() if hasattr(inputs.names, "as_tuple") else inputs.names
     if len(names) != 3 or any(not isinstance(name, str) or not name.strip() for name in names):
         raise TernaryValidationError("Se requieren nombres no vacíos para A, B y C")
@@ -71,6 +74,18 @@ def validate_hunter_nash_inputs(inputs: HunterNashInputs) -> None:
     _positive_finite(inputs.solvent_value, "El flujo o factor de solvente")
     if not isinstance(inputs.solvent_mode, SolventMode):
         raise TernaryValidationError("El modo de solvente no es válido")
-    for composition in (inputs.feed, inputs.solvent, inputs.raffinate_target):
-        if not isinstance(composition, TernaryComposition):
-            raise TernaryValidationError("Las entradas requieren composiciones ternarias válidas")
+    if (
+        isinstance(inputs.target_raffinate_solute_fraction, bool)
+        or not isinstance(inputs.target_raffinate_solute_fraction, Real)
+        or not math.isfinite(inputs.target_raffinate_solute_fraction)
+        or not 0.0 <= inputs.target_raffinate_solute_fraction <= 1.0
+    ):
+        raise TernaryValidationError(
+            "La fracción másica objetivo de soluto debe estar entre cero y uno"
+        )
+    if not isinstance(inputs.feed, TernaryComposition) or not isinstance(
+        inputs.solvent, TernaryComposition
+    ):
+        raise TernaryValidationError("Las entradas requieren composiciones ternarias válidas")
+    if inputs.solvent_mode is SolventMode.MINIMUM_MULTIPLE and inputs.solvent_value <= 1.0:
+        raise TernaryValidationError("El factor de solvente mínimo debe ser mayor que uno")

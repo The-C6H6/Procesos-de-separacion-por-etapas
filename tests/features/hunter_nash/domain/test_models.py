@@ -12,6 +12,8 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     HunterNashResult,
     MinimumSolventCandidate,
     MinimumSolventResult,
+    PlaitPoint,
+    PlaitPointOrigin,
     ResolvedTieLine,
     SingleStageInputs,
     SingleStageResult,
@@ -76,7 +78,7 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
         SolventMode.DIRECT,
         50.0,
         composition,
-        composition,
+        0.2,
     )
     single_result = SingleStageResult(
         single_inputs,
@@ -128,3 +130,20 @@ def test_three_complete_tie_lines_are_the_minimum():
             roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
             tie_lines=incomplete,
         ))
+
+
+def test_plait_point_preserves_estimation_origin_and_residual():
+    point = PlaitPoint(
+        TernaryComposition(0.2, 0.3, 0.5),
+        origin=PlaitPointOrigin.ESTIMATED,
+        residual=2.5e-10,
+    )
+
+    assert point.origin is PlaitPointOrigin.ESTIMATED
+    assert point.residual == pytest.approx(2.5e-10)
+
+
+@pytest.mark.parametrize("residual", [-1.0, float("nan"), float("inf")])
+def test_plait_point_rejects_invalid_estimation_residual(residual):
+    with pytest.raises(ValueError):
+        PlaitPoint(TernaryComposition(0.2, 0.3, 0.5), residual=residual)

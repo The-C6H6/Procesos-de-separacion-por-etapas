@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from math import isfinite
 from numbers import Real
 
 from .tolerances import COMPOSITION_TOL
@@ -65,8 +66,6 @@ class TernaryComposition:
     c: float
 
     def __post_init__(self) -> None:
-        from math import isfinite
-
         values = (self.a, self.b, self.c)
         if any(
             isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
@@ -140,6 +139,18 @@ class ExperimentalTieLine:
 class PlaitPoint:
     composition: TernaryComposition
     origin: PlaitPointOrigin = PlaitPointOrigin.ESTIMATED
+    residual: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.residual is None:
+            return
+        if (
+            isinstance(self.residual, bool)
+            or not isinstance(self.residual, Real)
+            or not isfinite(self.residual)
+            or self.residual < 0.0
+        ):
+            raise ValueError("Plait-point residual must be finite and nonnegative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,7 +254,7 @@ class HunterNashInputs:
     solvent_mode: SolventMode
     solvent_value: float
     solvent: TernaryComposition
-    raffinate_target: TernaryComposition
+    target_raffinate_solute_fraction: float
 
 
 @dataclass(frozen=True, slots=True)
