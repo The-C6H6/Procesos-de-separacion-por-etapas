@@ -11,10 +11,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     TernarySystemInputs,
 )
 from destilacion_playstore.features.hunter_nash.domain.geometry import cartesian_to_ternary
-from destilacion_playstore.features.hunter_nash.domain.ordering import (
-    _validate_crossings,
-    order_tie_lines,
-)
+from destilacion_playstore.features.hunter_nash.domain.ordering import order_tie_lines
 
 
 def composition(a, b, c):
@@ -135,13 +132,27 @@ def test_two_component_role_maps_do_not_change_geometric_order(lines):
 
 
 def test_self_intersecting_equilibrium_branch_is_rejected():
-    bow_tie = tuple(
-        ExperimentalTieLine(point(x, y), point(x + 0.15, y))
-        for x, y in ((0.3, 0.1), (0.6, 0.3), (0.3, 0.3), (0.6, 0.1))
+    bow_tie = (
+        ExperimentalTieLine(
+            composition(0.11547005383792516, 0.6922649730810374, 0.1922649730810374),
+            composition(0.3328376202461364, 0.6086713511253488, 0.05849102862851478),
+        ),
+        ExperimentalTieLine(
+            composition(0.34641016151377546, 0.17679491924311225, 0.4767949192431123),
+            composition(0.13562884249075186, 0.6011634458875592, 0.2632077116216889),
+        ),
+        ExperimentalTieLine(
+            composition(0.34641016151377546, 0.5267949192431123, 0.12679491924311226),
+            composition(0.1994901141977543, 0.5042294386921071, 0.2962804471101385),
+        ),
+        ExperimentalTieLine(
+            composition(0.11547005383792516, 0.2922649730810374, 0.5922649730810374),
+            composition(0.5598556639019447, 0.05423118846045605, 0.38591314763759915),
+        ),
     )
 
     with pytest.raises(TernaryEquilibriumError, match="branch self-intersects"):
-        _validate_crossings(bow_tie)
+        order_tie_lines(bow_tie)
 
 
 def test_duplicate_tie_lines_are_rejected(lines):
