@@ -5,7 +5,7 @@ from enum import StrEnum
 from math import isfinite
 from numbers import Real
 
-from .tolerances import COMPOSITION_TOL
+from .tolerances import COMPOSITION_TOL, flow_values_within_tolerance
 
 
 class ComponentKey(StrEnum):
@@ -299,16 +299,12 @@ class MinimumSolventResult:
     warnings: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not isinstance(self.candidates, tuple) or any(
+        if not isinstance(self.candidates, tuple) or not self.candidates or any(
             not isinstance(candidate, MinimumSolventCandidate)
             or candidate.status is CandidateStatus.DISCOVERED
             for candidate in self.candidates
         ):
             raise ValueError("Minimum-solvent results require terminal audited candidates")
-        # Empty results remain constructible as placeholders in generic result
-        # type contracts; every calculation produced by the solver is nonempty.
-        if not self.candidates:
-            return
         if (
             isinstance(self.controlling_candidate_index, bool)
             or not isinstance(self.controlling_candidate_index, int)
@@ -323,9 +319,11 @@ class MinimumSolventResult:
             or not isinstance(self.controlling_kg_h, Real)
             or not isfinite(self.controlling_kg_h)
             or self.controlling_kg_h <= 0.0
-            or self.controlling_kg_h != controlling.solvent_flow_kg_h
+            or not flow_values_within_tolerance(
+                self.controlling_kg_h, controlling.solvent_flow_kg_h
+            )
         ):
-            raise ValueError("Controlling minimum must equal its candidate solvent flow")
+            raise ValueError("Controlling minimum must match its candidate solvent flow within tolerance")
         applicable_flows = tuple(
             candidate.solvent_flow_kg_h
             for candidate in self.candidates
@@ -334,13 +332,13 @@ class MinimumSolventResult:
         if not applicable_flows:
             raise ValueError("Minimum-solvent results require an applicable candidate")
         greatest = max(applicable_flows)
-        if self.controlling_kg_h != greatest:
-            raise ValueError("Controlling candidate must be the greatest applicable minimum")
+        if not flow_values_within_tolerance(greatest, self.controlling_kg_h):
+            raise ValueError("Controlling candidate must match the greatest applicable minimum within tolerance")
         first_greatest_index = next(
             index
             for index, candidate in enumerate(self.candidates)
             if candidate.status is CandidateStatus.APPLICABLE
-            and candidate.solvent_flow_kg_h == greatest
+            and flow_values_within_tolerance(greatest, candidate.solvent_flow_kg_h)
         )
         if self.controlling_candidate_index != first_greatest_index:
             raise ValueError("Tied controlling candidates must resolve to the first deduplicated candidate")

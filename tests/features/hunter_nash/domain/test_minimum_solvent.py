@@ -204,6 +204,52 @@ def test_coincident_emax_target_and_feed_solvent_lines_are_rejected(minimum_case
         calculate_minimum_solvent(model, inputs, target)
 
 
+@pytest.mark.parametrize("endpoint", ["emax", "raffinate"])
+def test_zero_phase_flow_endpoint_is_rejected(minimum_case, endpoint, monkeypatch):
+    from destilacion_playstore.features.hunter_nash.domain.minimum_solvent import calculate_minimum_solvent
+
+    model, inputs, target, valid_emax = minimum_case
+    feed_on_solvent_line = TernaryComposition(0.2, 0.15, 0.65)
+    if endpoint == "emax":
+        endpoint_emax, endpoint_target = feed_on_solvent_line, target
+        candidates = (
+            ResolvedTieLine(endpoint_emax, endpoint_target, TieLineOrigin.EXTRAPOLATED),
+            ResolvedTieLine(valid_emax, endpoint_target, TieLineOrigin.INTERPOLATED),
+        )
+    else:
+        endpoint_emax, endpoint_target = valid_emax, feed_on_solvent_line
+        candidates = (ResolvedTieLine(endpoint_emax, endpoint_target, TieLineOrigin.EXTRAPOLATED),)
+    monkeypatch.setattr(model, "tie_lines_through", lambda point, query: candidates)
+
+    if endpoint == "raffinate":
+        with pytest.raises(TernaryEquilibriumError, match="physically applicable"):
+            calculate_minimum_solvent(model, inputs, endpoint_target)
+        return
+
+    result = calculate_minimum_solvent(model, inputs, endpoint_target)
+    endpoint_candidate = next(
+        candidate for candidate in result.candidates if candidate.extract == endpoint_emax
+    )
+    assert endpoint_candidate.status is CandidateStatus.REJECTED
+    assert endpoint_candidate.rejection_reason is CandidateRejectionReason.INFEASIBLE_BALANCE
+
+
+def test_real_near_parallel_candidate_is_rejected_without_geometry_mocking(minimum_case, monkeypatch):
+    from destilacion_playstore.features.hunter_nash.domain.minimum_solvent import calculate_minimum_solvent
+
+    model, inputs, _, _ = minimum_case
+    emax = TernaryComposition(0.6, 0.2, 0.2)
+    target = TernaryComposition(0.52000000001, 0.14, 0.33999999999)
+    monkeypatch.setattr(
+        model,
+        "tie_lines_through",
+        lambda point, query: (ResolvedTieLine(emax, target, TieLineOrigin.EXTRAPOLATED),),
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="physically applicable"):
+        calculate_minimum_solvent(model, inputs, target)
+
+
 @pytest.mark.parametrize("mode,value", [(SolventMode.DIRECT, 1.0), (SolventMode.DIRECT, 10.0), (SolventMode.MINIMUM_MULTIPLE, 1.0), (SolventMode.MINIMUM_MULTIPLE, 0.9), (SolventMode.DIRECT, inf), (SolventMode.DIRECT, nan)])
 def test_operating_solvent_rejects_boundary_and_nonfinite_values(minimum_case, mode, value):
     from destilacion_playstore.features.hunter_nash.domain.minimum_solvent import resolve_operating_solvent
@@ -257,3 +303,75 @@ def test_candidate_and_result_dataclasses_enforce_auditable_controller_invariant
     tied = replace(first, extract=TernaryComposition(0.6, 0.3, 0.1))
     with pytest.raises(ValueError, match="first deduplicated"):
         MinimumSolventResult((first, tied), 5.0, 1)
+
+
+def test_controller_flow_and_near_ties_use_central_flow_tolerance():
+    first = MinimumSolventCandidate(
+        CandidateStatus.APPLICABLE,
+        TernaryComposition(0.7, 0.2, 0.1),
+        TernaryComposition(0.4, 0.3, 0.3),
+        10.0,
+        0.0,
+    )
+    near_greatest = replace(first, extract=TernaryComposition(0.6, 0.3, 0.1), solvent_flow_kg_h=10.0 + 5e-8)
+
+    result = MinimumSolventResult((first, near_greatest), 10.0 + 5e-8, 0)
+
+    assert result.controlling_candidate_index == 0
+    with pytest.raises(ValueError, match="first deduplicated"):
+        MinimumSolventResult((first, near_greatest), 10.0 + 5e-8, 1)
+    with pytest.raises(ValueError, match="(?i)controller|greatest|controlling"):
+        MinimumSolventResult((first, near_greatest), 9.99, 0)
+
+
+def test_solver_keeps_first_deduplicated_candidate_for_a_near_tie(minimum_case, monkeypatch):
+    import destilacion_playstore.features.hunter_nash.domain.minimum_solvent as solver
+
+    model, inputs, target, _ = minimum_case
+
+    def mixture_at_solvent_flow(flow):
+        solvent_fraction = flow / (inputs.feed_flow_kg_h + flow)
+        return TernaryComposition(
+            *( (1.0 - solvent_fraction) * feed + solvent_fraction * solvent
+               for feed, solvent in zip(inputs.feed.as_tuple(), inputs.solvent.as_tuple(), strict=True) )
+        )
+
+    mixture_1 = mixture_at_solvent_flow(50.0)
+    mixture_2 = mixture_at_solvent_flow(50.0 + 5e-8)
+
+    def emax_beyond_mixture(mixture, multiple):
+        return TernaryComposition(
+            *(m + multiple * (m - r)
+              for m, r in zip(mixture.as_tuple(), target.as_tuple(), strict=True))
+        )
+
+    emax_1 = emax_beyond_mixture(mixture_1, 4.0)
+    emax_2 = emax_beyond_mixture(mixture_2, 6.0)
+    ties = (
+        ResolvedTieLine(emax_1, target, TieLineOrigin.INTERPOLATED),
+        ResolvedTieLine(emax_2, target, TieLineOrigin.INTERPOLATED),
+    )
+    monkeypatch.setattr(model, "tie_lines_through", lambda point, query: ties)
+    real_intersection = solver.line_intersection
+
+    def intersection(first, second):
+        start = solver.cartesian_to_ternary(first.start)
+        if start == emax_1:
+            return solver.ternary_to_cartesian(mixture_1)
+        if start == emax_2:
+            return solver.ternary_to_cartesian(mixture_2)
+        return real_intersection(first, second)
+
+    monkeypatch.setattr(solver, "line_intersection", intersection)
+
+    result = solver.calculate_minimum_solvent(model, inputs, target)
+
+    assert len(result.candidates) == 2
+    assert result.candidates[0].solvent_flow_kg_h == pytest.approx(50.0, abs=1e-7)
+    assert result.candidates[1].solvent_flow_kg_h == pytest.approx(50.0 + 5e-8, abs=1e-7)
+    assert result.controlling_candidate_index == 0
+
+
+def test_minimum_solvent_result_cannot_be_empty():
+    with pytest.raises(ValueError, match="candidate|controller"):
+        MinimumSolventResult((), 10.0, 0)

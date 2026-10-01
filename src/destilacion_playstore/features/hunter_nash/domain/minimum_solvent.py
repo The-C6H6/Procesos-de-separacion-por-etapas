@@ -33,7 +33,8 @@ from .tolerances import (
     BALANCE_ABS_TOL_KG_H,
     BALANCE_REL_TOL,
     COORDINATE_TOL,
-    GEOMETRIC_RESIDUAL_TOL,
+    PHASE_FLOW_ZERO_TOL_KG_H,
+    flow_values_within_tolerance,
 )
 from .validation import validate_hunter_nash_inputs
 
@@ -71,8 +72,7 @@ def _same_candidate(
     ) or (
         solvent_flow is not None
         and first.solvent_flow_kg_h is not None
-        and abs(solvent_flow - first.solvent_flow_kg_h)
-        <= max(BALANCE_ABS_TOL_KG_H, BALANCE_REL_TOL * max(solvent_flow, first.solvent_flow_kg_h))
+        and flow_values_within_tolerance(solvent_flow, first.solvent_flow_kg_h)
     )
     return same_point and same_flow
 
@@ -188,7 +188,12 @@ def calculate_minimum_solvent(
                         emax,
                         target_raffinate,
                     )
+                    phase_flow_is_zero = any(
+                        not isfinite(flow) or flow <= PHASE_FLOW_ZERO_TOL_KG_H
+                        for flow in (extract_flow, raffinate_flow)
+                    )
                 except TernaryGeometryError:
+                    phase_flow_is_zero = True
                     candidate = MinimumSolventCandidate(
                         CandidateStatus.REJECTED,
                         extract=emax,
@@ -211,7 +216,16 @@ def calculate_minimum_solvent(
                         *(abs(value) for value in phase_residuals),
                     )
                 tolerance = max(BALANCE_ABS_TOL_KG_H, BALANCE_REL_TOL * total_flow)
-                if not isfinite(solvent_flow) or solvent_flow <= 0.0:
+                if phase_flow_is_zero:
+                    candidate = MinimumSolventCandidate(
+                        CandidateStatus.REJECTED,
+                        extract=emax,
+                        mixture=mixture,
+                        solvent_flow_kg_h=solvent_flow,
+                        residual_kg_h=residual,
+                        rejection_reason=CandidateRejectionReason.INFEASIBLE_BALANCE,
+                    )
+                elif not isfinite(solvent_flow) or solvent_flow <= 0.0:
                     candidate = MinimumSolventCandidate(
                         CandidateStatus.REJECTED,
                         extract=emax,
@@ -254,9 +268,11 @@ def calculate_minimum_solvent(
         raise TernaryEquilibriumError(
             "No physically applicable minimum-solvent candidate was found"
         )
-    controlling_index, controlling = max(
-        applicable,
-        key=lambda item: item[1].solvent_flow_kg_h,
+    greatest_flow = max(candidate.solvent_flow_kg_h for _, candidate in applicable)
+    controlling_index, controlling = next(
+        (index, candidate)
+        for index, candidate in applicable
+        if flow_values_within_tolerance(candidate.solvent_flow_kg_h, greatest_flow)
     )
     return MinimumSolventResult(
         tuple(candidates),

@@ -95,7 +95,19 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
         hunter_inputs,
         shuffled_ternary_system,
         composition,
-        MinimumSolventResult((), 10.0, 0),
+        MinimumSolventResult(
+            (
+                MinimumSolventCandidate(
+                    CandidateStatus.APPLICABLE,
+                    composition,
+                    composition,
+                    10.0,
+                    0.0,
+                ),
+            ),
+            10.0,
+            0,
+        ),
         50.0,
         composition,
         composition,
