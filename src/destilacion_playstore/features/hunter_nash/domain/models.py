@@ -197,6 +197,7 @@ class TernaryEquilibriumSystem:
     plait_point: PlaitPoint | None
     warnings: tuple[str, ...] = ()
     plait_continuation_reliable: bool = False
+    plait_closure_parameter: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,8 @@ class BranchIntersection:
     branch: BinodalBranch
     composition: TernaryComposition
     residual: float
+    parameter: float
+    origin: TieLineOrigin
 
 
 @dataclass(frozen=True, slots=True)
