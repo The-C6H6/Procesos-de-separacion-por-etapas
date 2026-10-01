@@ -298,6 +298,50 @@ def test_explicit_plait_is_shared_linear_closure_and_stops_further_continuation(
         model.composition_at_parameter(BinodalBranch.EXTRACT, closure_parameter + 1e-4)
 
 
+def test_off_trend_explicit_closure_intersection_search_reaches_direct_segment(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.geometry import ternary_to_cartesian
+    from destilacion_playstore.features.hunter_nash.domain.models import TieLineOrigin
+
+    inputs = replace(
+        _converging_inputs(smooth_ternary_inputs),
+        explicit_plait_point=TernaryComposition(0.47, 0.33, 0.2),
+    )
+    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
+    expected_parameter = 1.95
+    expected = model.composition_at_parameter(BinodalBranch.RAFFINATE, expected_parameter)
+    expected_xy = ternary_to_cartesian(expected)
+    line = CartesianLine(
+        CartesianPoint(expected_xy.x - 0.2, expected_xy.y + 0.4),
+        expected_xy,
+    )
+    calls = 0
+    residual = model._line_residual
+
+    def counted_residual(*args):
+        nonlocal calls
+        calls += 1
+        return residual(*args)
+
+    model._line_residual = counted_residual
+    intersections = model.branch_intersections(line, BinodalBranch.RAFFINATE, infinite=True)
+    match = min(intersections, key=lambda item: abs(item.parameter - expected_parameter))
+
+    assert match.parameter == pytest.approx(expected_parameter, abs=1e-7)
+    assert match.composition.as_tuple() == pytest.approx(expected.as_tuple(), abs=1e-7)
+    assert match.origin is TieLineOrigin.EXTRAPOLATED
+    assert calls < 10_000
+    role_lookup = model.composition_at_role_fraction(
+        BinodalBranch.RAFFINATE, ComponentRole.SOLUTE, expected.a
+    )
+    assert role_lookup.as_tuple() == pytest.approx(expected.as_tuple(), abs=1e-7)
+
+
 def test_estimated_plait_reliability_tracks_phase_separation_not_row_spacing(smooth_ternary_inputs):
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import build_equilibrium_system
 
@@ -464,3 +508,73 @@ def test_root_search_accepts_endpoint_residual_at_configured_tolerance(smooth_te
     endpoint_roots = model._roots(lambda t: t + ROOT_RESIDUAL_TOL / 2)
 
     assert endpoint_roots[0] == 0.0
+
+
+def test_root_search_applies_residual_tolerance_at_interior_and_upper_knots(smooth_ternary_inputs):
+    from math import exp
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import ROOT_RESIDUAL_TOL
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    interior = model.parameter_values[1]
+    interior_roots = model._roots(
+        lambda t: ROOT_RESIDUAL_TOL / 4 + ROOT_RESIDUAL_TOL / 2 * exp(100 * (interior - t))
+    )
+    upper = model.parameter_values[-1]
+    upper_roots = model._roots(lambda t: ROOT_RESIDUAL_TOL / 2 + 10 * ROOT_RESIDUAL_TOL * (upper - t))
+
+    assert any(root == interior for root in interior_roots)
+    assert upper_roots[-1] == model.parameter_values[-1]
+
+
+def test_near_node_refined_branch_root_keeps_experimental_provenance(smooth_ternary_inputs, monkeypatch):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.models import TieLineOrigin
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import ROOT_PARAMETER_SNAP_TOL
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    node = model.parameter_values[1]
+    parameter = node + 0.99 * ROOT_PARAMETER_SNAP_TOL
+    composition = model.composition_at_parameter(BinodalBranch.EXTRACT, parameter)
+    from destilacion_playstore.features.hunter_nash.domain.geometry import ternary_to_cartesian
+    target = ternary_to_cartesian(composition)
+    line = CartesianLine(target, CartesianPoint(target.x + 0.2, target.y + 0.4))
+    monkeypatch.setattr(model, "_roots", lambda *args, **kwargs: (parameter,))
+
+    intersections = model.branch_intersections(line, BinodalBranch.EXTRACT, infinite=True)
+    match = min(intersections, key=lambda item: abs(item.parameter - parameter))
+
+    assert match.parameter == pytest.approx(parameter, abs=1e-9)
+    assert match.origin is TieLineOrigin.EXPERIMENTAL
+
+
+def test_near_node_tie_line_root_keeps_experimental_provenance(smooth_ternary_inputs, monkeypatch):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.models import TieLineOrigin, TieLineQuery
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import ROOT_PARAMETER_SNAP_TOL
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    node = model.parameter_values[1]
+    parameter = node + 0.99 * ROOT_PARAMETER_SNAP_TOL
+    extract = model.composition_at_parameter(BinodalBranch.EXTRACT, parameter)
+    raffinate = model.composition_at_parameter(BinodalBranch.RAFFINATE, parameter)
+    point = TernaryComposition(
+        (extract.a + raffinate.a) / 2,
+        (extract.b + raffinate.b) / 2,
+        (extract.c + raffinate.c) / 2,
+    )
+
+    monkeypatch.setattr(model, "_roots", lambda *args, **kwargs: (parameter,))
+    resolved = model.tie_line_through(point, TieLineQuery.INFINITE_LINE)
+
+    assert resolved.parameter == pytest.approx(parameter, abs=1e-9)
+    assert resolved.origin is TieLineOrigin.EXPERIMENTAL

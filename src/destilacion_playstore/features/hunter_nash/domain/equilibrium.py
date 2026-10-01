@@ -355,6 +355,8 @@ class TernaryEquilibriumModel:
     def _extrapolation_upper(self, branch: BinodalBranch) -> float:
         if not self._plait_reliable:
             return 1.0
+        if self._explicit_plait_closure:
+            return self._plait_closure_parameter
         span = self.parameter_values[-1] - self.parameter_values[-2]
         domain_span = self.parameter_values[-1] - self.parameter_values[0]
         upper = 1.0 + MAX_EXTRAPOLATION_SPANS_PER_SIDE * domain_span
@@ -505,9 +507,14 @@ class TernaryEquilibriumModel:
         if max(abs(value) for value in values) <= ROOT_RESIDUAL_TOL:
             raise TernaryEquilibriumError("Query coincides with a continuous equilibrium branch")
         candidates: list[float] = []
+        numerical_zero_tolerance = np.finfo(float).eps * max(abs(value) for value in values)
         for i in range(len(grid) - 1):
             x0, x1, y0, y1 = grid[i], grid[i + 1], values[i], values[i + 1]
-            if (i == 0 and abs(y0) <= ROOT_RESIDUAL_TOL) or (i > 0 and abs(y0) <= 1e-14):
+            is_known_node = any(abs(float(x0) - node) <= ROOT_PARAMETER_SNAP_TOL for node in self.parameter_values)
+            if (
+                ((i == 0 or is_known_node) and abs(y0) <= ROOT_RESIDUAL_TOL)
+                or abs(y0) <= numerical_zero_tolerance
+            ):
                 candidates.append(x0)
             if y0 * y1 < 0:
                 candidates.append(brentq(function, x0, x1, xtol=1e-13))
@@ -572,11 +579,7 @@ class TernaryEquilibriumModel:
             composition = self._composition(branch, parameter)
             if not infinite and not self._point_on_segment(composition, line):
                 continue
-            origin = (
-                TieLineOrigin.EXPERIMENTAL if parameter in self.parameter_values
-                else TieLineOrigin.EXTRAPOLATED if parameter < 0.0 or parameter > 1.0
-                else TieLineOrigin.INTERPOLATED
-            )
+            origin = self._origin_for_parameter(parameter)
             result.append(BranchIntersection(
                 branch,
                 composition,
@@ -585,6 +588,13 @@ class TernaryEquilibriumModel:
                 origin,
             ))
         return tuple(result)
+
+    def _origin_for_parameter(self, parameter: float) -> TieLineOrigin:
+        if any(abs(parameter - node) <= ROOT_PARAMETER_SNAP_TOL for node in self.parameter_values):
+            return TieLineOrigin.EXPERIMENTAL
+        if parameter < 0.0 or parameter > 1.0:
+            return TieLineOrigin.EXTRAPOLATED
+        return TieLineOrigin.INTERPOLATED
 
     def composition_at_role_fraction(
         self, branch: BinodalBranch, role: ComponentRole, fraction: float
@@ -633,12 +643,7 @@ class TernaryEquilibriumModel:
             tie = TernaryLine(extract, raffinate)
             if query is TieLineQuery.SEGMENT and not point_on_segment(point, tie):
                 continue
-            origin = (
-                TieLineOrigin.EXPERIMENTAL if t in self.parameter_values
-                else TieLineOrigin.EXTRAPOLATED if t < 0.0
-                else TieLineOrigin.EXTRAPOLATED if t > 1.0
-                else TieLineOrigin.INTERPOLATED
-            )
+            origin = self._origin_for_parameter(t)
             matches.append(ResolvedTieLine(extract, raffinate, origin, point, t))
         if not matches:
             raise TernaryEquilibriumError("No equilibrium tie line passes through the requested point")
