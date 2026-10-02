@@ -134,13 +134,24 @@ class ApplicationShell:
         from destilacion_playstore.features.hunter_nash.application.prepare_equilibrium import (
             PrepareTernaryEquilibrium,
         )
+        from destilacion_playstore.features.hunter_nash.infrastructure.pdf_exporter import (
+            export_pdf as export_hunter_nash_pdf,
+        )
+        from destilacion_playstore.features.hunter_nash.presentation.export_controller import (
+            ExportController as HunterNashExportController,
+        )
         from destilacion_playstore.features.hunter_nash.presentation.view import HunterNashView
 
+        export_controller = HunterNashExportController(
+            share=ft.Share(),
+            pdf_exporter=export_hunter_nash_pdf,
+        )
         view = HunterNashView(
             PrepareTernaryEquilibrium(),
             CalculateSingleStage(),
             CalculateHunterNash(),
             on_back=self.show_home,
+            export_controller=export_controller,
         )
         self._mount(view.control, "hunter_nash")
 

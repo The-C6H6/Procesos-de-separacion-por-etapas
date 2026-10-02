@@ -52,6 +52,7 @@ class HunterNashView:
         self.hunter_nash_use_case = hunter_nash_use_case
         self.on_back = on_back
         self.export_controller = export_controller
+        self._file_picker = ft.FilePicker()
         self.state = HunterNashModuleState()
         self._active_result = None
         self._chart_request_active = False
@@ -172,7 +173,8 @@ class HunterNashView:
         )
         self.diagram_busy = False
         self.diagram_button = ft.OutlinedButton("Ver diagrama ternario", on_click=self._diagram_clicked)
-        self.export_buttons = [ft.OutlinedButton("Exportar PDF", disabled=True)]
+        self.export_buttons = [ft.OutlinedButton("Exportar PDF", disabled=True, on_click=self._export_pdf if export_controller else None)]
+        self.save_pdf_button = ft.OutlinedButton("Guardar PDF", visible=False, on_click=self._save_pdf if export_controller else None)
         self.control = ft.Container(
             bgcolor=LAB_PAPER,
             expand=True,
@@ -195,7 +197,7 @@ class HunterNashView:
                     self.single_stage_section,
                     self.hunter_nash_section,
                     ft.Row(self.mode_buttons, spacing=8),
-                    ft.Row([self.calculate_button, *self.export_buttons], spacing=8),
+                    ft.Row([self.calculate_button, *self.export_buttons, self.save_pdf_button], spacing=8),
                     self.status,
                     self.result_summary,
                     self.result_table,
@@ -350,6 +352,7 @@ class HunterNashView:
         self.result_table.controls = []
         self.procedure.controls = []
         self.state.set_diagram_options(self.state.diagram_options)
+        self._sync_export_controls()
 
     def _refresh_stepping_switch(self) -> None:
         valid_hunter_nash_result = (
@@ -494,6 +497,31 @@ class HunterNashView:
             bgcolor=LAB_PAPER,
         )]
         self.procedure.controls = [ft.Markdown(build_procedure(result), selectable=True)]
+        self._sync_export_controls()
+
+    def _sync_export_controls(self) -> None:
+        self.export_buttons[0].disabled = not self.state.can_export or self.export_controller is None
+        self.save_pdf_button.visible = self.state.pending_pdf_fallback is not None
+
+    async def _export_pdf(self, _) -> None:
+        try:
+            outcome = await self.export_controller.export_pdf_and_share(self.state)
+            self.status.value = outcome.message
+        except Exception as error:
+            self.status.value = str(error)
+        finally:
+            self._sync_export_controls()
+            self.control.update()
+
+    async def _save_pdf(self, _) -> None:
+        try:
+            await self.export_controller.save_pending_pdf(self.state, self._file_picker)
+            self.status.value = "PDF guardado."
+        except Exception as error:
+            self.status.value = str(error)
+        finally:
+            self._sync_export_controls()
+            self.control.update()
 
     @staticmethod
     def _format_composition(composition: TernaryComposition) -> str:
