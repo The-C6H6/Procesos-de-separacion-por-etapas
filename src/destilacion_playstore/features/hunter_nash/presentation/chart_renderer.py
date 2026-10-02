@@ -76,12 +76,11 @@ def render_ternary_chart(
         if options.show_tie_lines:
             for line in data.experimental_tie_lines:
                 _draw_line(axis, line, color="#98a2b3", linestyle=(0, (2, 2)), linewidth=0.8)
-        if options.show_hunter_nash:
-            for line in data.equilibrium_lines:
-                linestyle = (0, (3, 2)) if line.origin and line.origin.value == "extrapolated" else "-"
-                _draw_line(axis, line, color="#6b4eff", linestyle=linestyle, linewidth=1.15)
-            for line in data.operating_lines:
-                _draw_line(axis, line, color="#344054", linestyle="-", linewidth=1.15)
+        for line in data.equilibrium_lines:
+            linestyle = (0, (3, 2)) if line.origin and line.origin.value == "extrapolated" else "-"
+            _draw_line(axis, line, color="#6b4eff", linestyle=linestyle, linewidth=1.15)
+        for line in data.operating_lines:
+            _draw_line(axis, line, color="#344054", linestyle="-", linewidth=1.15)
 
         if data.process_points:
             coordinates = tuple(_project(point.coordinate) for point in data.process_points)

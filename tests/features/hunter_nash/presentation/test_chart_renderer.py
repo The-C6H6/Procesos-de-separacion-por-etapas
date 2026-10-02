@@ -1,7 +1,9 @@
 import os
+import runpy
 import subprocess
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +17,8 @@ from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
     ChartLine,
     ChartPoint,
     TernaryChartData,
+    build_hunter_nash_chart_data,
+    build_single_stage_chart_data,
 )
 from destilacion_playstore.features.hunter_nash.presentation.chart_renderer import (
     render_ternary_chart,
@@ -39,6 +43,10 @@ def chart_data():
         options=DiagramOptions(),
         stepping_available=True,
     )
+
+
+def chart_data_projection_helpers():
+    return runpy.run_path(str(Path(__file__).with_name("test_chart_data.py")))
 
 
 def capture_render(monkeypatch, data, options):
@@ -111,7 +119,6 @@ def test_render_returns_png_with_original_vertex_labels_and_always_draws_binodal
     [
         ("show_experimental_points", "experimental_points"),
         ("show_tie_lines", "Experimental tie"),
-        ("show_hunter_nash", "E_1-R_1"),
         ("show_labels", "F"),
         ("show_grid", None),
     ],
@@ -138,7 +145,8 @@ def test_hidden_optional_layers_are_absent_while_binodal_remains(monkeypatch):
         show_labels=False,
         show_grid=False,
     )
-    _, figure = capture_render(monkeypatch, chart_data(), options)
+    filtered_data = replace(chart_data(), equilibrium_lines=(), operating_lines=())
+    _, figure = capture_render(monkeypatch, filtered_data, options)
     axis = figure.axes[0]
     gids = {artist.get_gid() for artist in (*axis.lines, *axis.collections)}
 
@@ -148,6 +156,54 @@ def test_hidden_optional_layers_are_absent_while_binodal_remains(monkeypatch):
     assert "E_1-R_1" not in gids
     assert "R_1-P" not in gids
     assert not any(text.get_text() == "F" for text in axis.texts)
+
+
+def test_hidden_hunter_nash_steps_keep_initial_constructions_but_hide_stage_lines(
+    smooth_ternary_inputs, monkeypatch
+):
+    from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
+
+    helpers = chart_data_projection_helpers()
+    make_hunter_nash_result = helpers["make_hunter_nash_result"]
+    make_system = helpers["make_system"]
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    options = DiagramOptions(show_hunter_nash=False)
+    data = build_hunter_nash_chart_data(model.system, result, options)
+
+    essential_labels = {line.label for line in data.operating_lines}
+    assert len(essential_labels) == 3
+    assert data.equilibrium_lines == ()
+    _, figure = capture_render(monkeypatch, data, options)
+    rendered_labels = {line.get_gid() for line in figure.axes[0].lines}
+
+    assert essential_labels <= rendered_labels
+    assert not any(line.stage_number is not None for line in data.operating_lines)
+
+
+def test_single_stage_lines_render_regardless_of_hunter_nash_visibility(
+    smooth_ternary_inputs, monkeypatch
+):
+    from destilacion_playstore.features.hunter_nash.domain.models import (
+        BinodalBranch,
+        SingleStageInputs,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.single_stage import solve_single_stage
+    from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
+
+    make_system = chart_data_projection_helpers()["make_system"]
+    model = make_system(smooth_ternary_inputs)
+    extract = model.composition_at_parameter(BinodalBranch.EXTRACT, 0.25)
+    raffinate = model.composition_at_parameter(BinodalBranch.RAFFINATE, 0.25)
+    result = solve_single_stage(model, SingleStageInputs(100.0, extract, 100.0, raffinate))
+    options = DiagramOptions(show_hunter_nash=False)
+    data = build_single_stage_chart_data(result, options)
+
+    expected_labels = {line.label for line in (*data.equilibrium_lines, *data.operating_lines)}
+    _, figure = capture_render(monkeypatch, data, options)
+    rendered_labels = {line.get_gid() for line in figure.axes[0].lines}
+
+    assert expected_labels <= rendered_labels
 
 
 def test_renderer_registers_no_interactive_callbacks(monkeypatch):
