@@ -1,5 +1,6 @@
+from __future__ import annotations
+
 import flet as ft
-import flet_charts as fch
 
 from destilacion_playstore.core.theme import GRAPHITE, PROCESS_BLUE
 
@@ -10,6 +11,8 @@ COMPOSITION_TICKS = tuple(index / 5 for index in range(6))
 
 
 def _axis_labels(values: tuple[float, ...], decimals: int = 1):
+    import flet_charts as fch
+
     return [
         fch.ChartAxisLabel(value=value, label=f"{value:.{decimals}f}")
         for value in values
@@ -17,6 +20,8 @@ def _axis_labels(values: tuple[float, ...], decimals: int = 1):
 
 
 def _composition_axis(title: str, *, label_size: int) -> fch.ChartAxis:
+    import flet_charts as fch
+
     return fch.ChartAxis(
         title=ft.Text(title),
         title_size=28,
@@ -26,6 +31,8 @@ def _composition_axis(title: str, *, label_size: int) -> fch.ChartAxis:
 
 
 def _series(points: tuple[XYPoint, ...], color: str, *, curved: bool = True):
+    import flet_charts as fch
+
     return fch.LineChartData(
         points=[
     fch.LineChartDataPoint(
@@ -45,6 +52,8 @@ def _series(points: tuple[XYPoint, ...], color: str, *, curved: bool = True):
 
 
 def build_xy_chart(data: IdealChartData) -> ft.Screenshot:
+    import flet_charts as fch
+
     chart = fch.LineChart(
         data_series=[
             _series(data.equilibrium, "#20C9D2"),
@@ -85,6 +94,8 @@ def build_xy_chart(data: IdealChartData) -> ft.Screenshot:
 
 
 def build_txy_chart(data: IdealChartData) -> ft.Screenshot:
+    import flet_charts as fch
+
     temperatures = [point.y for point in data.liquid_temperature]
     minimum = min(temperatures)
     maximum = max(temperatures)

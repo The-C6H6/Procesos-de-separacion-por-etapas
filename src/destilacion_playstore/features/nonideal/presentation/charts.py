@@ -1,7 +1,8 @@
+from __future__ import annotations
+
 import math
 
 import flet as ft
-import flet_charts as fch
 
 from destilacion_playstore.core.theme import GRAPHITE
 
@@ -15,6 +16,8 @@ TEMPERATURE_TICK_INTERVAL_C = 5
 
 
 def _axis_labels(values: tuple[float, ...], decimals: int = 1):
+    import flet_charts as fch
+
     return [
         fch.ChartAxisLabel(value=value, label=f"{value:.{decimals}f}")
         for value in values
@@ -22,6 +25,8 @@ def _axis_labels(values: tuple[float, ...], decimals: int = 1):
 
 
 def _composition_axis(title: str) -> fch.ChartAxis:
+    import flet_charts as fch
+
     return fch.ChartAxis(
         title=ft.Text(title),
         title_size=28,
@@ -51,6 +56,8 @@ def _series(
     *,
     curved: bool = True,
 ) -> fch.LineChartData:
+    import flet_charts as fch
+
     return fch.LineChartData(
         points=[
             fch.LineChartDataPoint(
@@ -95,6 +102,8 @@ def _legend(items: tuple[tuple[str, str], ...]) -> ft.Container:
 
 
 def build_xy_chart(data: NonidealChartData) -> ft.Screenshot:
+    import flet_charts as fch
+
     chart = fch.LineChart(
         data_series=[
             _series(data.equilibrium, LIQUID_COLOR, curved=data.curved),
@@ -136,6 +145,8 @@ def build_xy_chart(data: NonidealChartData) -> ft.Screenshot:
 
 
 def build_txy_chart(data: NonidealChartData) -> ft.Screenshot:
+    import flet_charts as fch
+
     temperatures = [point.y for point in data.liquid_temperature]
     minimum = min(temperatures)
     maximum = max(temperatures)

@@ -1,7 +1,8 @@
+from __future__ import annotations
+
 import math
 
 import flet as ft
-import flet_charts as fch
 
 from destilacion_playstore.core.theme import GRAPHITE
 
@@ -14,6 +15,8 @@ from .chart_data import (
 
 
 def _labels(values: tuple[float, ...], decimals: int = 1):
+    import flet_charts as fch
+
     return [
         fch.ChartAxisLabel(value=value, label=f"{value:.{decimals}f}")
         for value in values
@@ -21,6 +24,8 @@ def _labels(values: tuple[float, ...], decimals: int = 1):
 
 
 def _composition_axis(title: str) -> fch.ChartAxis:
+    import flet_charts as fch
+
     return fch.ChartAxis(
         title=ft.Text(title),
         labels=_labels(tuple(index / 5 for index in range(6))),
@@ -37,6 +42,8 @@ def _series(
     tooltip_prefix: str = "",
     show_tooltips: bool = True,
 ) -> fch.LineChartData:
+    import flet_charts as fch
+
     return fch.LineChartData(
         data=name,
         points=[
@@ -58,6 +65,8 @@ def _series(
 
 
 def _stage_path_series(points: tuple[StagePathPoint, ...]) -> fch.LineChartData:
+    import flet_charts as fch
+
     color = "#061827"
     return fch.LineChartData(
         data="Etapas",
@@ -85,6 +94,8 @@ def _stage_path_series(points: tuple[StagePathPoint, ...]) -> fch.LineChartData:
 def _characteristic_points_series(
     points: tuple[CharacteristicPoint, ...],
 ) -> fch.LineChartData:
+    import flet_charts as fch
+
     color = GRAPHITE
     return fch.LineChartData(
         data="Puntos característicos",
@@ -139,6 +150,8 @@ def build_mccabe_chart(
     *,
     expanded: bool = False,
 ) -> ft.Screenshot:
+    import flet_charts as fch
+
     series = [
         _series(
             "Equilibrio",
@@ -247,6 +260,8 @@ def build_mccabe_chart(
 
 
 def build_txy_chart(data: McCabeChartData) -> ft.Screenshot:
+    import flet_charts as fch
+
     temperatures = tuple(point.y for point in data.liquid_temperature)
     minimum = min(temperatures)
     maximum = max(temperatures)
