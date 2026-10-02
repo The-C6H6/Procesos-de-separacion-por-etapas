@@ -57,6 +57,22 @@ def test_editor_can_add_and_remove_rows_but_never_below_three() -> None:
     assert editor.cards[0].delete_button.disabled
 
 
+def test_dynamic_row_mutations_notify_without_notifying_for_initial_rows() -> None:
+    calls = []
+    editor = CompositionEditor(on_change=lambda: calls.append(len(editor.rows)))
+    assert calls == []
+
+    editor.add_row()
+    row = editor.rows[-1]
+    row.extract_a.value, row.extract_b.value = "10", "20"
+    row.raffinate_a.value, row.raffinate_b.value = "30", "10"
+    assert len(editor.capture().tie_lines) == 1
+    editor.remove_row(3)
+
+    assert calls == [4, 3]
+    assert len(editor.capture().tie_lines) == 0
+
+
 @pytest.mark.parametrize("a, b", [("", "20"), ("abc", "20"), ("-1", "20"), ("101", "0"), ("70", "40")])
 def test_invalid_composition_stays_inline_and_is_excluded(a: str, b: str) -> None:
     editor = CompositionEditor()

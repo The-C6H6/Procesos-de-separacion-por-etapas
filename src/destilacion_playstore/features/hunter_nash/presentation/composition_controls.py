@@ -71,7 +71,7 @@ class CompositionEditor:
             controls=[self.cards_column, self.add_button], spacing=8
         )
         for _ in range(3):
-            self.add_row()
+            self.add_row(notify=False)
 
     @staticmethod
     def _field(label: str, value: str, *, read_only: bool = False) -> ft.TextField:
@@ -117,7 +117,7 @@ class CompositionEditor:
             c.value = ""
             error.value = "Usa A y B entre 0 y 100; su suma no puede superar 100 %."
 
-    def add_row(self) -> None:
+    def add_row(self, *, notify: bool = True) -> None:
         index = len(self.rows)
         row = self._new_row()
         if not self.rows:
@@ -131,6 +131,8 @@ class CompositionEditor:
         )
         self.cards.append(card)
         self._refresh()
+        if notify:
+            self._on_change()
 
     def remove_row(self, index: int) -> None:
         if len(self.rows) <= 3 or not 0 <= index < len(self.rows):
@@ -144,6 +146,7 @@ class CompositionEditor:
             card.title.value = f"Línea de reparto {number}"
             card.delete_button.on_click = lambda _, row_index=number - 1: self.remove_row(row_index)
         self._refresh()
+        self._on_change()
 
     def _refresh(self) -> None:
         self.cards_column.controls = [card.control for card in self.cards]

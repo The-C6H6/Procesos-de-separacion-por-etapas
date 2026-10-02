@@ -17,7 +17,6 @@ from destilacion_playstore.core.theme import (
 from destilacion_playstore.features.hunter_nash.domain.models import (
     ComponentKey,
     ComponentNames,
-    ComponentRole,
     ComponentRoleMap,
     HunterNashResult,
     HunterNashInputs,
@@ -103,30 +102,36 @@ class HunterNashView:
         self.feed_a, self.feed_b, self.feed_c = self._composition_fields("Composición de F")
         self.solvent_flow = self._field("Solvente S", "100", suffix="kg/h", on_change=self._mode_inputs_changed)
         self.solvent_a, self.solvent_b, self.solvent_c = self._composition_fields("Composición de S")
-        self._process_controls = [
+        self._feed_controls = [
             self.feed_flow,
             ft.Text("F: % A / % B / % C", size=12, color=GRAPHITE),
             ft.Row([self.feed_a, self.feed_b, self.feed_c], spacing=6),
-            self.solvent_flow,
+        ]
+        self._solvent_composition_controls = [
             ft.Text("S: % A / % B / % C", size=12, color=GRAPHITE),
             ft.Row([self.solvent_a, self.solvent_b, self.solvent_c], spacing=6),
+        ]
+        self._single_stage_controls = [
+            *self._feed_controls,
+            self.solvent_flow,
+            *self._solvent_composition_controls,
         ]
         self.single_stage_section = ft.ExpansionTile(
             title="02 · Una etapa",
             expanded=True,
             maintain_state=True,
-            controls=self._process_controls,
+            controls=self._single_stage_controls,
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
         )
-        self.target_solute = self._field("Soluto objetivo en refinado", "0.05", suffix="fracción", on_change=self._mode_inputs_changed)
+        self.target_solute = self._field("Soluto objetivo en refinado", "5", suffix="%", on_change=self._mode_inputs_changed)
         self.solvent_mode = ft.Dropdown(
             label="Solvente",
             value=SolventMode.DIRECT.value,
             options=[ft.dropdown.Option("direct", "Flujo directo"), ft.dropdown.Option("minimum_multiple", "Múltiplo de S mínimo")],
-            on_select=lambda _: self._mode_inputs_changed(),
+            on_select=lambda _: self._solvent_mode_changed(),
         )
-        self.solvent_value = self._field("Flujo o múltiplo", "100", on_change=self._mode_inputs_changed)
+        self.solvent_value = self._field("Valor S", "100", suffix="kg/h", on_change=self._mode_inputs_changed)
         self.hunter_nash_section = ft.ExpansionTile(
             title="03 · Hunter–Nash",
             expanded=False,
@@ -260,6 +265,7 @@ class HunterNashView:
             self.state.update_shared_capture(None, signature=(self._capture_revision,))
         self._active_result = None
         self._clear_results()
+        self._refresh_stepping_switch()
 
     def _roles_changed(self) -> None:
         selected = [dropdown.value for dropdown in self.role_dropdowns]
@@ -276,11 +282,14 @@ class HunterNashView:
         self.state.update_mode_signature(self.state.active_mode, self._mode_input_signature(self.state.active_mode))
         self._active_result = self.state.active_result
         self._clear_results()
+        self._refresh_stepping_switch()
 
     def _mode_values(self, mode: ExtractionMode):
-        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_flow, self.solvent_a, self.solvent_b]
+        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_a, self.solvent_b]
         if mode is ExtractionMode.HUNTER_NASH:
             fields.extend((self.solvent_mode, self.solvent_value, self.target_solute))
+        else:
+            fields.append(self.solvent_flow)
         return tuple(field.value for field in fields)
 
     def _remember_mode_inputs(self, mode: ExtractionMode) -> None:
@@ -290,9 +299,11 @@ class HunterNashView:
         values = self._mode_input_values.get(mode)
         if not values:
             return
-        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_flow, self.solvent_a, self.solvent_b]
+        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_a, self.solvent_b]
         if mode is ExtractionMode.HUNTER_NASH:
             fields.extend((self.solvent_mode, self.solvent_value, self.target_solute))
+        else:
+            fields.append(self.solvent_flow)
         for field, value in zip(fields, values, strict=True):
             field.value = value
         self._update_percentage_complement([self.feed_a, self.feed_b, self.feed_c])
@@ -310,9 +321,15 @@ class HunterNashView:
         self.hunter_nash_section.expanded = target is ExtractionMode.HUNTER_NASH
         if target is ExtractionMode.HUNTER_NASH:
             self.single_stage_section.controls = [ft.Text("Entradas activas en Hunter–Nash.", size=12, color=GRAPHITE)]
-            self.hunter_nash_section.controls = [*self._process_controls, self.target_solute, self.solvent_mode, self.solvent_value]
+            self.hunter_nash_section.controls = [
+                *self._feed_controls,
+                *self._solvent_composition_controls,
+                self.target_solute,
+                self.solvent_mode,
+                self.solvent_value,
+            ]
         else:
-            self.single_stage_section.controls = self._process_controls
+            self.single_stage_section.controls = self._single_stage_controls
             self.hunter_nash_section.controls = [self.target_solute, self.solvent_mode, self.solvent_value]
         self.mode_buttons[0].style = ft.ButtonStyle(
             bgcolor=PROCESS_BLUE if target is ExtractionMode.SINGLE_STAGE else LAB_PAPER,
@@ -323,9 +340,7 @@ class HunterNashView:
             color="white" if target is ExtractionMode.HUNTER_NASH else GRAPHITE,
         )
         self._active_result = self.state.active_result
-        self.diagram_switches["show_hunter_nash"].disabled = not (
-            self.state.active_mode is ExtractionMode.HUNTER_NASH and self._active_result is not None
-        )
+        self._refresh_stepping_switch()
         self._clear_results()
         if self._active_result is not None:
             self._render_result(self._active_result)
@@ -336,11 +351,28 @@ class HunterNashView:
         self.procedure.controls = []
         self.state.set_diagram_options(self.state.diagram_options)
 
+    def _refresh_stepping_switch(self) -> None:
+        valid_hunter_nash_result = (
+            self.state.active_mode is ExtractionMode.HUNTER_NASH
+            and self.state.active_result is not None
+        )
+        self.diagram_switches["show_hunter_nash"].disabled = not valid_hunter_nash_result
+
+    def _solvent_mode_changed(self) -> None:
+        if self.solvent_mode.value == SolventMode.DIRECT.value:
+            self.solvent_value.label = "Valor S"
+            self.solvent_value.suffix = "kg/h"
+        else:
+            self.solvent_value.label = "Múltiplo S/Smin"
+            self.solvent_value.suffix = "S/Smin"
+        self._mode_inputs_changed()
+
     def _calculate_single(self):
         inputs = SingleStageInputs(
             float(self.feed_flow.value), self._percentage_composition((self.feed_a, self.feed_b, self.feed_c)),
             float(self.solvent_flow.value), self._percentage_composition((self.solvent_a, self.solvent_b, self.solvent_c)),
         )
+        self._remember_mode_inputs(ExtractionMode.SINGLE_STAGE)
         self.state.update_mode_signature(ExtractionMode.SINGLE_STAGE, self._mode_input_signature(ExtractionMode.SINGLE_STAGE))
         return self.single_stage_use_case.execute(self.state.model, inputs)
 
@@ -348,8 +380,9 @@ class HunterNashView:
         solvent = self._percentage_composition((self.solvent_a, self.solvent_b, self.solvent_c))
         inputs = HunterNashInputs(
             float(self.feed_flow.value), self._percentage_composition((self.feed_a, self.feed_b, self.feed_c)),
-            SolventMode(self.solvent_mode.value), float(self.solvent_value.value), solvent, float(self.target_solute.value),
+            SolventMode(self.solvent_mode.value), float(self.solvent_value.value), solvent, float(self.target_solute.value) / 100,
         )
+        self._remember_mode_inputs(ExtractionMode.HUNTER_NASH)
         self.state.update_mode_signature(ExtractionMode.HUNTER_NASH, self._mode_input_signature(ExtractionMode.HUNTER_NASH))
         return self.hunter_nash_use_case.execute(self.state.model, inputs)
 
@@ -362,13 +395,14 @@ class HunterNashView:
         yield self.status
         try:
             common = self._common_inputs()
-            self.state.update_shared_capture(common, signature=(self._capture_revision, common))
-            self.state.accept_shared_model(self.prepare_use_case.execute(common))
+            if self.state.model is None or self.state.raw_capture != common:
+                self.state.update_shared_capture(common, signature=(self._capture_revision, common))
+                self.state.accept_shared_model(self.prepare_use_case.execute(common))
             result = self._calculate_single() if self.state.active_mode is ExtractionMode.SINGLE_STAGE else self._calculate_hunter_nash()
             self.state.store_result(self.state.active_mode, result)
             self._active_result = result
             self._render_result(result)
-            self.diagram_switches["show_hunter_nash"].disabled = self.state.active_mode is not ExtractionMode.HUNTER_NASH
+            self._refresh_stepping_switch()
             self.status.value = "Cálculo completado."
         except Exception as error:
             self._active_result = self.state.active_result
@@ -390,23 +424,75 @@ class HunterNashView:
                 ft.Text(f"Mezcla M: {self._format_composition(result.mixture)}"),
                 ft.Text(f"Extracto: {result.extract_flow_kg_h:.3f} kg/h · Refinado: {result.raffinate_flow_kg_h:.3f} kg/h"),
             ]
-            phases = (("F", result.inputs.feed), ("S", result.inputs.solvent), ("M", result.mixture), ("E", result.equilibrium_line.extract), ("R", result.equilibrium_line.raffinate))
-            rows = [ft.DataRow(cells=[ft.DataCell(ft.Text(label)), *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in composition.as_tuple())]) for label, composition in phases]
-            columns = [ft.DataColumn(ft.Text(label)) for label in ("Corriente", "A", "B", "C")]
+            feed_flow = result.inputs.feed_flow_kg_h
+            solvent_flow = result.inputs.solvent_flow_kg_h
+            phases = (
+                ("F", feed_flow, result.inputs.feed),
+                ("S", solvent_flow, result.inputs.solvent),
+                ("M", feed_flow + solvent_flow, result.mixture),
+                ("E", result.extract_flow_kg_h, result.equilibrium_line.extract),
+                ("R", result.raffinate_flow_kg_h, result.equilibrium_line.raffinate),
+            )
+            rows = [
+                ft.DataRow(cells=[
+                    ft.DataCell(ft.Text(label)),
+                    ft.DataCell(ft.Text(f"{flow:.3f}")),
+                    *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in composition.as_tuple()),
+                ])
+                for label, flow, composition in phases
+            ]
+            columns = [ft.DataColumn(ft.Text(label)) for label in ("Corriente", "Flujo kg/h", "A", "B", "C")]
+            audit_table = ft.DataTable(
+                columns=[ft.DataColumn(ft.Text("Auditoría")), ft.DataColumn(ft.Text("Residuo kg/h"))],
+                rows=[
+                    ft.DataRow(cells=[ft.DataCell(ft.Text("Global")), ft.DataCell(ft.Text(f"{result.global_balance_residual:.6f}"))]),
+                    *[
+                        ft.DataRow(cells=[ft.DataCell(ft.Text(f"Componente {key}")), ft.DataCell(ft.Text(f"{residual:.6f}"))])
+                        for key, residual in zip("ABC", result.component_balance_residuals, strict=True)
+                    ],
+                ],
+            )
+            table_content = [ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34), ft.Text("Auditoría de balance", weight=ft.FontWeight.BOLD), audit_table]
         elif isinstance(result, HunterNashResult):
             self.result_summary.controls = [
                 heading,
                 ft.Text(f"Etapas teóricas: {result.stage_count}", size=18, weight=ft.FontWeight.BOLD),
                 ft.Text(f"S mínimo: {result.minimum_solvent.controlling_kg_h:.3f} kg/h · S operativo: {result.operating_solvent_kg_h:.3f} kg/h"),
                 ft.Text(f"Punto de mezcla M: {self._format_composition(result.mixture)}"),
+                ft.Text(f"Extracto E1: {self._format_composition(result.first_extract)}"),
+                ft.Text(f"Punto de operación P: x={result.operating_point.x:.4f}, y={result.operating_point.y:.4f}"),
             ]
-            rows = [ft.DataRow(cells=[ft.DataCell(ft.Text(str(stage.number))), *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in (*stage.extract.as_tuple(), *stage.raffinate.as_tuple()))]) for stage in result.stages]
-            columns = [ft.DataColumn(ft.Text(label)) for label in ("Etapa", "E A", "E B", "E C", "R A", "R B", "R C")]
+            labels = (
+                "Etapa", "E A", "E B", "E C", "R A", "R B", "R C", "E kg/h", "R kg/h",
+                "Origen", "Residuo equilibrio", "Residuo geométrico", "Residuo global",
+                "Residuo A", "Residuo B", "Residuo C",
+            )
+            rows = [
+                ft.DataRow(cells=[
+                    ft.DataCell(ft.Text(str(stage.number))),
+                    *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in (*stage.extract.as_tuple(), *stage.raffinate.as_tuple())),
+                    ft.DataCell(ft.Text("—" if stage.extract_flow_kg_h is None else f"{stage.extract_flow_kg_h:.3f}")),
+                    ft.DataCell(ft.Text("—" if stage.raffinate_flow_kg_h is None else f"{stage.raffinate_flow_kg_h:.3f}")),
+                    ft.DataCell(ft.Text(stage.tie_line_origin.value)),
+                    ft.DataCell(ft.Text(f"{stage.equilibrium_residual:.6f}")),
+                    ft.DataCell(ft.Text("—" if stage.geometric_residual is None else f"{stage.geometric_residual:.6f}")),
+                    ft.DataCell(ft.Text(f"{stage.global_balance_residual_kg_h:.6f}")),
+                    *(ft.DataCell(ft.Text(f"{value:.6f}")) for value in stage.residuals_kg_h),
+                ])
+                for stage in result.stages
+            ]
+            columns = [ft.DataColumn(ft.Text(label)) for label in labels]
+            table_content = [ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34)]
         else:
             self.result_summary.controls = [heading]
             rows, columns = [], [ft.DataColumn(ft.Text("Resultado"))]
-        table = ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34)
-        self.result_table.controls = [ft.ExpansionTile(title="Tabla de resultados", controls=[ft.Row(scroll=ft.ScrollMode.AUTO, controls=[table])], maintain_state=True, bgcolor=LAB_PAPER)]
+            table_content = [ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34)]
+        self.result_table.controls = [ft.ExpansionTile(
+            title="Tabla de resultados",
+            controls=[ft.Row(scroll=ft.ScrollMode.AUTO, controls=[ft.Column(table_content, spacing=8)])],
+            maintain_state=True,
+            bgcolor=LAB_PAPER,
+        )]
         self.procedure.controls = [ft.Markdown(build_procedure(result), selectable=True)]
 
     @staticmethod
@@ -427,10 +513,18 @@ class HunterNashView:
         await self.request_diagram()
 
     async def request_diagram(self) -> None:
-        if self._chart_request_active or self._active_result is None:
+        if self._chart_request_active:
             return
-        if self.state.cached_chart_image is not None:
-            self._show_diagram(self.state.cached_chart_image)
+        chart_key = self.state.chart_cache_key
+        mode = self.state.active_mode
+        result = self.state.active_result
+        options = self.state.diagram_options
+        model = self.state.model
+        if chart_key is None or result is None or result is not self._active_result:
+            return
+        cached_image = self.state.cached_chart_image
+        if cached_image is not None:
+            self._show_diagram(cached_image)
             return
         self._chart_request_active = True
         self.diagram_button.disabled = True
@@ -443,15 +537,20 @@ class HunterNashView:
             )
             from destilacion_playstore.features.hunter_nash.presentation.chart_renderer import render_ternary_chart
 
-            if self.state.active_mode is ExtractionMode.SINGLE_STAGE:
-                chart_data = build_single_stage_chart_data(self._active_result, self.state.diagram_options)
+            if mode is ExtractionMode.SINGLE_STAGE:
+                chart_data = build_single_stage_chart_data(result, options)
             else:
                 chart_data = build_hunter_nash_chart_data(
-                    self.state.model.system, self._active_result, self.state.diagram_options
+                    model.system, result, options
                 )
-            image = await asyncio.to_thread(render_ternary_chart, chart_data, self.state.diagram_options)
-            if self.state.active_result is not None:
-                self.state.cache_chart_image(image)
+            image = await asyncio.to_thread(render_ternary_chart, chart_data, options)
+            if (
+                self.state.chart_cache_key != chart_key
+                or self.state.active_result is not result
+                or self._active_result is not result
+            ):
+                return
+            self.state.cache_chart_image(image)
             self.status.value = "Diagrama listo."
             self._show_diagram(image)
         except Exception as error:

@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+import pytest
 
 import flet as ft
 
@@ -9,8 +10,18 @@ from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
     build_equilibrium_system,
 )
 from destilacion_playstore.features.hunter_nash.domain.models import (
+    CartesianPoint,
     BinodalBranch,
+    CandidateStatus,
+    HunterNashInputs,
+    HunterNashResult,
+    HunterNashStage,
+    MinimumSolventCandidate,
+    MinimumSolventResult,
     SingleStageInputs,
+    SolventMode,
+    TernaryComposition,
+    TieLineOrigin,
 )
 from destilacion_playstore.features.hunter_nash.domain.single_stage import solve_single_stage
 
@@ -104,6 +115,48 @@ def test_diagram_request_blocks_duplicates_and_restores_controls_after_failure(m
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("change", ["options", "mode", "result"])
+def test_diagram_render_discards_png_when_its_cache_key_changes(monkeypatch, change) -> None:
+    async def scenario():
+        view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+        chart_data = __import__("destilacion_playstore.features.hunter_nash.presentation.chart_data", fromlist=["*"])
+        monkeypatch.setattr(chart_data, "build_single_stage_chart_data", lambda result, options: (result, options))
+        view.state.update_shared_capture(object(), signature="shared")
+        view.state.accept_shared_model(SimpleNamespace(system=object()))
+        view.state.switch_mode("single_stage")
+        view.state.update_mode_signature(view.state.active_mode, "mode")
+        first_result = object()
+        view.state.store_result(view.state.active_mode, first_result)
+        view._active_result = first_result
+        started, release = asyncio.Event(), asyncio.Event()
+        shown = []
+        view._show_diagram = shown.append
+
+        async def slow_png(function, data, options):
+            assert data == (first_result, options)
+            started.set()
+            await release.wait()
+            return b"old-png"
+
+        monkeypatch.setattr(asyncio, "to_thread", slow_png)
+        request = asyncio.create_task(view.request_diagram())
+        await started.wait()
+        if change == "options":
+            view._option_changed(show_grid=True)
+        elif change == "mode":
+            view.select_mode("hunter_nash")
+        else:
+            view.state.store_result(view.state.active_mode, object())
+            view._active_result = view.state.active_result
+        release.set()
+        await request
+
+        assert shown == []
+        assert view.state.cached_chart_image is None
+
+    asyncio.run(scenario())
+
+
 def test_view_layout_contains_explicit_role_controls_and_no_database_dependency() -> None:
     view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
     assert len(view.role_dropdowns) == 3
@@ -129,6 +182,84 @@ def test_mode_switch_restores_independent_input_values_and_common_change_stales_
     view.name_fields[0].on_change(None)
     assert view.state.result_for("single_stage") is None
     assert view.state.result_for("hunter_nash") is None
+
+
+def test_sequential_calculations_reuse_model_and_preserve_both_mode_results(monkeypatch) -> None:
+    prepared_model = object()
+    prepare, single, hunter = _UseCase(prepared_model), _UseCase(object()), _UseCase(object())
+    view = HunterNashView(prepare, single, hunter, on_back=lambda: None)
+    monkeypatch.setattr(view, "_render_result", lambda _: None)
+    for number, row in enumerate(view.composition_editor.rows):
+        ea, eb = 5 + number * 5, 90 - number * 5
+        ra = 10 + number * 10
+        for field, value in zip(
+            (row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b),
+            (ea, eb, ra, 5),
+            strict=True,
+        ):
+            field.value = str(value)
+
+    def run_calculation():
+        handler = view.calculate()
+        next(handler)
+        try:
+            next(handler)
+        except StopIteration:
+            pass
+
+    run_calculation()
+    single_result = view.state.result_for("single_stage")
+    common_model = view.state.model
+    view.select_mode("hunter_nash")
+    run_calculation()
+
+    assert len(prepare.calls) == 1
+    assert view.state.model is common_model is prepared_model
+    assert view.state.result_for("single_stage") is single_result
+    assert view.state.result_for("hunter_nash") is hunter.result
+    assert hunter.calls[0][0] is common_model
+
+
+@pytest.mark.parametrize("edit", ["common", "hunter_nash"])
+def test_hunter_nash_stepping_switch_disables_as_soon_as_result_is_stale(edit) -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    view.state.update_shared_capture(object(), signature="common")
+    view.state.accept_shared_model(object())
+    view.state.switch_mode("hunter_nash")
+    view.state.update_mode_signature(view.state.active_mode, "hn")
+    view.state.store_result(view.state.active_mode, object())
+    view._active_result = view.state.active_result
+    view.diagram_switches["show_hunter_nash"].disabled = False
+
+    if edit == "common":
+        view.plait_point.value = "10, 20"
+        view.plait_point.on_change(None)
+    else:
+        view.target_solute.value = "5"
+        view.target_solute.on_change(None)
+
+    assert view.state.active_result is None
+    assert view.diagram_switches["show_hunter_nash"].disabled
+
+
+def test_hunter_nash_capture_uses_target_percent_and_one_operating_solvent_value() -> None:
+    hunter = _UseCase(object())
+    view = HunterNashView(_UseCase(), _UseCase(), hunter, on_back=lambda: None)
+    view.select_mode("hunter_nash")
+    view.target_solute.value = "5"
+    view.solvent_value.value = "350"
+    view._calculate_hunter_nash()
+    inputs = hunter.calls[0][1]
+
+    assert inputs.target_raffinate_solute_fraction == 0.05
+    assert inputs.solvent_value == 350
+    assert view.solvent_flow not in view.hunter_nash_section.controls
+    assert view.solvent_value.label == "Valor S"
+    assert view.solvent_value.suffix == "kg/h"
+    view.solvent_mode.value = SolventMode.MINIMUM_MULTIPLE.value
+    view._solvent_mode_changed()
+    assert view.solvent_value.label == "Múltiplo S/Smin"
+    assert view.solvent_value.suffix == "S/Smin"
 
 
 def test_component_roles_are_one_to_one_but_not_bound_to_component_letters() -> None:
@@ -203,5 +334,72 @@ def test_single_stage_result_renders_summary_responsive_table_and_procedure(smoo
     assert "Mezcla M" in view.result_summary.controls[1].value
     result_table = view.result_table.controls[0]
     assert isinstance(result_table.controls[0], ft.Row)
-    assert len(result_table.controls[0].controls[0].rows) == 5
+    tables = result_table.controls[0].controls[0].controls
+    stream_table, audit_table = tables[0], tables[2]
+    assert len(stream_table.rows) == 5
+    assert [column.label.value for column in stream_table.columns] == ["Corriente", "Flujo kg/h", "A", "B", "C"]
+    assert audit_table.columns[1].label.value == "Residuo kg/h"
+    assert len(audit_table.rows) == 4
     assert isinstance(view.procedure.controls[0], ft.Markdown)
+
+
+def _hunter_nash_result(system):
+    tie = system.ordered_tie_lines[0]
+    stage = HunterNashStage(
+        number=1,
+        extract=tie.extract,
+        raffinate=tie.raffinate,
+        tie_line_origin=TieLineOrigin.EXPERIMENTAL,
+        tie_line_parameter=0.25,
+        residuals_kg_h=(0.11, -0.22, 0.33),
+        extract_flow_kg_h=12.5,
+        raffinate_flow_kg_h=87.5,
+        global_balance_residual_kg_h=0.44,
+        equilibrium_residual=0.005,
+    )
+    candidate = MinimumSolventCandidate(
+        CandidateStatus.APPLICABLE,
+        tie.extract,
+        TernaryComposition(0.3, 0.3, 0.4),
+        250.0,
+        0.0,
+    )
+    return HunterNashResult(
+        inputs=HunterNashInputs(
+            100.0,
+            TernaryComposition(0.4, 0.3, 0.3),
+            SolventMode.DIRECT,
+            350.0,
+            TernaryComposition(0.0, 0.0, 1.0),
+            0.05,
+        ),
+        system=system,
+        target_raffinate=TernaryComposition(0.2, 0.2, 0.6),
+        minimum_solvent=MinimumSolventResult((candidate,), 250.0, 0),
+        operating_solvent_kg_h=350.0,
+        mixture=TernaryComposition(0.3, 0.2, 0.5),
+        first_extract=tie.extract,
+        stages=(stage,),
+        operating_point=CartesianPoint(0.31, 0.27),
+    )
+
+
+def test_hunter_nash_render_shows_e1_p_and_stored_stage_flow_origin_and_residuals(smooth_ternary_inputs) -> None:
+    result = _hunter_nash_result(build_equilibrium_system(smooth_ternary_inputs))
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+
+    view._render_result(result)
+
+    summary = " ".join(control.value for control in view.result_summary.controls if isinstance(control, ft.Text))
+    assert "E1" in summary and "P" in summary
+    table = view.result_table.controls[0].controls[0].controls[0].controls[0]
+    labels = [column.label.value for column in table.columns]
+    assert labels == [
+        "Etapa", "E A", "E B", "E C", "R A", "R B", "R C", "E kg/h", "R kg/h",
+        "Origen", "Residuo equilibrio", "Residuo geométrico", "Residuo global",
+        "Residuo A", "Residuo B", "Residuo C",
+    ]
+    assert [cell.content.value for cell in table.rows[0].cells][7:] == [
+        "12.500", "87.500", "experimental", "0.005000", "—", "0.440000",
+        "0.110000", "-0.220000", "0.330000"
+    ]
