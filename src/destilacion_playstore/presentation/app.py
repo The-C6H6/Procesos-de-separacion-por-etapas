@@ -96,7 +96,7 @@ class ApplicationShell:
 
     def show_home(self) -> None:
         self._mount(
-            build_home_view(self.show_ideal, self.show_nonideal, self.show_mccabe),
+            build_home_view(self.show_ideal, self.show_nonideal, self.show_mccabe, self.show_hunter_nash),
             "home",
         )
 
@@ -123,6 +123,26 @@ class ApplicationShell:
             export_controller=self._mccabe_export_controller,
         )
         self._mount(view.control, "mccabe")
+
+    def show_hunter_nash(self) -> None:
+        from destilacion_playstore.features.hunter_nash.application.calculate_hunter_nash import (
+            CalculateHunterNash,
+        )
+        from destilacion_playstore.features.hunter_nash.application.calculate_single_stage import (
+            CalculateSingleStage,
+        )
+        from destilacion_playstore.features.hunter_nash.application.prepare_equilibrium import (
+            PrepareTernaryEquilibrium,
+        )
+        from destilacion_playstore.features.hunter_nash.presentation.view import HunterNashView
+
+        view = HunterNashView(
+            PrepareTernaryEquilibrium(),
+            CalculateSingleStage(),
+            CalculateHunterNash(),
+            on_back=self.show_home,
+        )
+        self._mount(view.control, "hunter_nash")
 
     def close(self, _=None) -> None:
         self.connection.close()

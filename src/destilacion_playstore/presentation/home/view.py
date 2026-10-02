@@ -16,7 +16,7 @@ METHODS = (
     ("nonideal", "Equilibrio no ideal", "Coeficientes de actividad", True),
     ("mccabe", "McCabe–Thiele", "Destilación binaria gráfica", True),
     ("fug", "Fenske–Underwood–Gilliland", "Diseño corto de columna", False),
-    ("hunter_nash", "Hunter–Nash", "Extracción líquido–líquido", False),
+    ("hunter_nash", "Hunter–Nash", "Extracción líquido–líquido", True),
     ("bubble_dew", "Temperaturas de burbuja y rocío", "Estados límite", False),
 )
 
@@ -47,6 +47,7 @@ def build_home_view(
     on_open_ideal: Callable[[], None],
     on_open_nonideal: Callable[[], None],
     on_open_mccabe: Callable[[], None],
+    on_open_hunter_nash: Callable[[], None] | None = None,
 ) -> ft.Container:
     header = ft.Container(
         bgcolor=MIDNIGHT_COLUMN,
@@ -69,6 +70,7 @@ def build_home_view(
         "ideal": on_open_ideal,
         "nonideal": on_open_nonideal,
         "mccabe": on_open_mccabe,
+        "hunter_nash": on_open_hunter_nash or (lambda: None),
     }
     cards = [
         _method_card(*method, callbacks.get(method[0], lambda: None))

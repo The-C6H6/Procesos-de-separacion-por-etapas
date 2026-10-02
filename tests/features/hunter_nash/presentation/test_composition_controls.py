@@ -1,0 +1,69 @@
+import flet as ft
+import pytest
+
+from destilacion_playstore.features.hunter_nash.presentation.composition_controls import (
+    CompositionEditor,
+)
+
+
+def test_editor_starts_with_three_explicit_expandable_tie_line_cards() -> None:
+    editor = CompositionEditor()
+
+    assert len(editor.cards) == 3
+    assert [card.title.value for card in editor.cards] == [
+        "Línea de reparto 1", "Línea de reparto 2", "Línea de reparto 3"
+    ]
+    assert [editor.extract_label.value for editor.extract_label in editor.endpoint_labels] == [
+        "Extracto", "Refinado"
+    ]
+    assert all(isinstance(card.control, ft.ExpansionTile) for card in editor.cards)
+
+
+def test_composition_change_updates_complement_and_capture_skips_invalid_rows() -> None:
+    editor = CompositionEditor()
+    row = editor.rows[0]
+
+    row.extract_a.value = "25"
+    row.extract_b.value = "30"
+    row.extract_b.on_change(None)
+    row.raffinate_a.value = "10"
+    row.raffinate_b.value = "20"
+    row.raffinate_b.on_change(None)
+
+    for remaining in editor.rows[1:]:
+        for field in (remaining.extract_a, remaining.extract_b, remaining.raffinate_a, remaining.raffinate_b):
+            field.value = "0"
+
+    assert row.extract_c.value == "45.00"
+    assert row.extract_c.read_only
+    assert not row.extract_a.read_only
+    assert not row.extract_b.read_only
+    capture = editor.capture()
+    assert len(capture.tie_lines) == 3
+    assert capture.tie_lines[0].extract.as_tuple() == (0.25, 0.3, 0.45)
+
+    row.extract_a.value = "-1"
+    row.extract_a.on_change(None)
+    assert row.extract_error.value
+    assert len(editor.capture().tie_lines) == 2
+
+
+def test_editor_can_add_and_remove_rows_but_never_below_three() -> None:
+    editor = CompositionEditor()
+    editor.add_row()
+    assert len(editor.rows) == 4
+    editor.remove_row(3)
+    assert len(editor.rows) == 3
+    assert editor.cards[0].delete_button.disabled
+
+
+@pytest.mark.parametrize("a, b", [("", "20"), ("abc", "20"), ("-1", "20"), ("101", "0"), ("70", "40")])
+def test_invalid_composition_stays_inline_and_is_excluded(a: str, b: str) -> None:
+    editor = CompositionEditor()
+    row = editor.rows[0]
+    row.extract_a.value = a
+    row.extract_b.value = b
+    row.extract_b.on_change(None)
+
+    assert row.extract_error.value
+    assert len(editor.capture().tie_lines) == 0

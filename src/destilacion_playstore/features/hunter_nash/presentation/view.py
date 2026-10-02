@@ -1,0 +1,498 @@
+"""Android-first session view for one-stage and Hunter–Nash extraction."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+
+import flet as ft
+
+from destilacion_playstore.core.theme import (
+    GRAPHITE,
+    LAB_PAPER,
+    MIDNIGHT_COLUMN,
+    PROCESS_BLUE,
+    VAPOR_CYAN,
+)
+from destilacion_playstore.features.hunter_nash.domain.models import (
+    ComponentKey,
+    ComponentNames,
+    ComponentRole,
+    ComponentRoleMap,
+    HunterNashResult,
+    HunterNashInputs,
+    SingleStageResult,
+    SingleStageInputs,
+    SolventMode,
+    TernaryComposition,
+    TernarySystemInputs,
+)
+from destilacion_playstore.features.hunter_nash.presentation.composition_controls import CompositionEditor
+from destilacion_playstore.features.hunter_nash.presentation.procedure import build_procedure
+from destilacion_playstore.features.hunter_nash.presentation.state import (
+    DiagramOptions,
+    ExtractionMode,
+    HunterNashModuleState,
+)
+
+
+class HunterNashView:
+    """Own the editable capture, prepared model, and mode-specific session UI."""
+
+    def __init__(
+        self,
+        prepare_use_case,
+        single_stage_use_case,
+        hunter_nash_use_case,
+        *,
+        on_back: Callable[[], None],
+        export_controller=None,
+    ) -> None:
+        self.prepare_use_case = prepare_use_case
+        self.single_stage_use_case = single_stage_use_case
+        self.hunter_nash_use_case = hunter_nash_use_case
+        self.on_back = on_back
+        self.export_controller = export_controller
+        self.state = HunterNashModuleState()
+        self._active_result = None
+        self._chart_request_active = False
+        self._busy = False
+        self._capture_revision = 0
+        self.name_fields = [
+            ft.TextField(label=f"Componente {key}", value=name, expand=True, on_change=lambda _: self._shared_changed())
+            for key, name in zip(ComponentKey, ("Componente A", "Componente B", "Componente C"), strict=True)
+        ]
+        self.role_dropdowns = [
+            ft.Dropdown(
+                label=label,
+                value=key.value,
+                expand=True,
+                options=[ft.dropdown.Option(item.value) for item in ComponentKey],
+                on_select=lambda _: self._roles_changed(),
+            )
+            for label, key in zip(
+                ("Soluto", "Solvente de extracción", "Portador"),
+                (ComponentKey.A, ComponentKey.B, ComponentKey.C), strict=True,
+            )
+        ]
+        self.tie_line_editor = ft.ExpansionTile(
+            title="Datos experimentales",
+            controls=[],
+            expanded=True,
+            bgcolor=LAB_PAPER,
+            collapsed_bgcolor=LAB_PAPER,
+            maintain_state=True,
+        )
+        self.composition_editor = CompositionEditor(on_change=self._shared_changed)
+        self.tie_line_editor.controls = [self.composition_editor.control]
+        self.plait_point = ft.TextField(label="Punto de pliegue explícito (A %, B %)", value="", on_change=lambda _: self._shared_changed())
+        self.common_editor = ft.ExpansionTile(
+            title="01 · Sistema ternario y equilibrio",
+            expanded=True,
+            maintain_state=True,
+            controls=[
+                ft.Row(self.name_fields, spacing=8),
+                ft.Row(self.role_dropdowns, spacing=8),
+                self.plait_point,
+                self.tie_line_editor,
+            ],
+            bgcolor=LAB_PAPER,
+            collapsed_bgcolor=LAB_PAPER,
+        )
+        self.feed_flow = self._field("Alimentación F", "100", suffix="kg/h", on_change=self._mode_inputs_changed)
+        self.feed_a, self.feed_b, self.feed_c = self._composition_fields("Composición de F")
+        self.solvent_flow = self._field("Solvente S", "100", suffix="kg/h", on_change=self._mode_inputs_changed)
+        self.solvent_a, self.solvent_b, self.solvent_c = self._composition_fields("Composición de S")
+        self._process_controls = [
+            self.feed_flow,
+            ft.Text("F: % A / % B / % C", size=12, color=GRAPHITE),
+            ft.Row([self.feed_a, self.feed_b, self.feed_c], spacing=6),
+            self.solvent_flow,
+            ft.Text("S: % A / % B / % C", size=12, color=GRAPHITE),
+            ft.Row([self.solvent_a, self.solvent_b, self.solvent_c], spacing=6),
+        ]
+        self.single_stage_section = ft.ExpansionTile(
+            title="02 · Una etapa",
+            expanded=True,
+            maintain_state=True,
+            controls=self._process_controls,
+            bgcolor=LAB_PAPER,
+            collapsed_bgcolor=LAB_PAPER,
+        )
+        self.target_solute = self._field("Soluto objetivo en refinado", "0.05", suffix="fracción", on_change=self._mode_inputs_changed)
+        self.solvent_mode = ft.Dropdown(
+            label="Solvente",
+            value=SolventMode.DIRECT.value,
+            options=[ft.dropdown.Option("direct", "Flujo directo"), ft.dropdown.Option("minimum_multiple", "Múltiplo de S mínimo")],
+            on_select=lambda _: self._mode_inputs_changed(),
+        )
+        self.solvent_value = self._field("Flujo o múltiplo", "100", on_change=self._mode_inputs_changed)
+        self.hunter_nash_section = ft.ExpansionTile(
+            title="03 · Hunter–Nash",
+            expanded=False,
+            maintain_state=True,
+            controls=[self.target_solute, self.solvent_mode, self.solvent_value],
+            bgcolor=LAB_PAPER,
+            collapsed_bgcolor=LAB_PAPER,
+        )
+        self._mode_input_values = {}
+        self._remember_mode_inputs(ExtractionMode.SINGLE_STAGE)
+        self._remember_mode_inputs(ExtractionMode.HUNTER_NASH)
+        self.mode_buttons = [
+            ft.OutlinedButton("Una etapa", on_click=lambda _: self.select_mode(ExtractionMode.SINGLE_STAGE.value)),
+            ft.OutlinedButton("Hunter–Nash", on_click=lambda _: self.select_mode(ExtractionMode.HUNTER_NASH.value)),
+        ]
+        self.calculate_button = ft.FilledButton("Calcular", on_click=self.calculate)
+        self.status = ft.Text(color=GRAPHITE, size=12)
+        self.result_summary = ft.Column(spacing=4)
+        self.result_table = ft.Column(spacing=4)
+        self.procedure = ft.ExpansionTile(title="Ver procedimiento", controls=[], maintain_state=True)
+        self.diagram_switches = {
+            "show_grid": ft.Switch(label="Cuadrícula", value=False, on_change=lambda e: self._option_changed(show_grid=e.control.value)),
+            "show_experimental_points": ft.Switch(label="Puntos experimentales", value=False, on_change=lambda e: self._option_changed(show_experimental_points=e.control.value)),
+            "show_tie_lines": ft.Switch(label="Líneas experimentales", value=False, on_change=lambda e: self._option_changed(show_tie_lines=e.control.value)),
+            "show_labels": ft.Switch(label="Etiquetas", value=True, on_change=lambda e: self._option_changed(show_labels=e.control.value)),
+            "show_hunter_nash": ft.Switch(label="Etapas Hunter–Nash", value=True, on_change=lambda e: self._option_changed(show_hunter_nash=e.control.value)),
+        }
+        self.diagram_switches["show_hunter_nash"].disabled = True
+        self.diagram_options = ft.ExpansionTile(
+            title="Opciones del diagrama",
+            controls=[
+                ft.Text("Curva binodal · siempre visible", size=12, color=PROCESS_BLUE),
+                ft.Column(list(self.diagram_switches.values()), spacing=0),
+            ],
+            maintain_state=True,
+            bgcolor=LAB_PAPER,
+            collapsed_bgcolor=LAB_PAPER,
+        )
+        self.diagram_busy = False
+        self.diagram_button = ft.OutlinedButton("Ver diagrama ternario", on_click=self._diagram_clicked)
+        self.export_buttons = [ft.OutlinedButton("Exportar PDF", disabled=True)]
+        self.control = ft.Container(
+            bgcolor=LAB_PAPER,
+            expand=True,
+            content=ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                spacing=10,
+                controls=[
+                    ft.Container(
+                        bgcolor=MIDNIGHT_COLUMN,
+                        padding=16,
+                        content=ft.Row([
+                            ft.IconButton(ft.Icons.ARROW_BACK, icon_color=VAPOR_CYAN, on_click=lambda _: self.on_back()),
+                            ft.Column([
+                                ft.Text("HUNTER–NASH", size=11, color=VAPOR_CYAN),
+                                ft.Text("Extracción en diagrama ternario", size=19, weight=ft.FontWeight.BOLD, color="white"),
+                            ], spacing=2),
+                        ]),
+                    ),
+                    self.common_editor,
+                    self.single_stage_section,
+                    self.hunter_nash_section,
+                    ft.Row(self.mode_buttons, spacing=8),
+                    ft.Row([self.calculate_button, *self.export_buttons], spacing=8),
+                    self.status,
+                    self.result_summary,
+                    self.result_table,
+                    self.procedure,
+                    ft.Text("Diagrama ternario", size=15, weight=ft.FontWeight.BOLD, color=GRAPHITE),
+                    self.diagram_options,
+                    self.diagram_button,
+                ],
+            ),
+        )
+        self.select_mode(ExtractionMode.SINGLE_STAGE.value)
+
+    @staticmethod
+    def _field(label: str, value: str, *, suffix: str | None = None, on_change=None) -> ft.TextField:
+        return ft.TextField(label=label, value=value, suffix=suffix, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda _: on_change()) if on_change else None)
+
+    def _composition_fields(self, label: str):
+        fields = [ft.TextField(label=f"{label} · {key} %", value=value, expand=True, keyboard_type=ft.KeyboardType.NUMBER) for key, value in zip("ABC", ("50", "0", "50"), strict=True)]
+        def changed(_):
+            self._update_percentage_complement(fields)
+            self._mode_inputs_changed()
+        fields[0].on_change = changed
+        fields[1].on_change = changed
+        fields[2].read_only = True
+        return fields
+
+    @staticmethod
+    def _update_percentage_complement(fields) -> None:
+        try:
+            fields[2].value = f"{100 - float(fields[0].value) - float(fields[1].value):.2f}"
+        except (TypeError, ValueError):
+            fields[2].value = ""
+
+    def _roles(self) -> ComponentRoleMap:
+        keys = tuple(ComponentKey(dropdown.value) for dropdown in self.role_dropdowns)
+        if len(set(keys)) != 3:
+            raise ValueError("Asigna un componente distinto a cada rol.")
+        return ComponentRoleMap(*keys)
+
+    def _names(self) -> ComponentNames:
+        values = tuple(field.value.strip() for field in self.name_fields)
+        if not all(values):
+            raise ValueError("Escribe el nombre de los tres componentes.")
+        return ComponentNames(*values)
+
+    def _percentage_composition(self, fields) -> TernaryComposition:
+        values = tuple(float(field.value) / 100 for field in fields)
+        return TernaryComposition(*values)
+
+    def _common_inputs(self) -> TernarySystemInputs:
+        capture = self.composition_editor.capture()
+        if len(capture.tie_lines) < 3:
+            raise ValueError("Se necesitan al menos tres líneas de reparto válidas.")
+        point = None
+        if self.plait_point.value.strip():
+            a_text, b_text = (part.strip() for part in self.plait_point.value.split(",", maxsplit=1))
+            a, b = float(a_text) / 100, float(b_text) / 100
+            point = TernaryComposition(a, b, 1 - a - b)
+        return TernarySystemInputs(self._names(), self._roles(), capture.tie_lines, point)
+
+    def _shared_changed(self) -> None:
+        self._capture_revision += 1
+        try:
+            capture = self.composition_editor.capture()
+            self.state.update_shared_capture(capture, signature=(self._capture_revision, tuple(field.value for field in self.name_fields), tuple(d.value for d in self.role_dropdowns), self.plait_point.value))
+        except Exception:
+            self.state.update_shared_capture(None, signature=(self._capture_revision,))
+        self._active_result = None
+        self._clear_results()
+
+    def _roles_changed(self) -> None:
+        selected = [dropdown.value for dropdown in self.role_dropdowns]
+        if len(set(selected)) != 3:
+            for dropdown in self.role_dropdowns:
+                dropdown.error_text = "Cada rol requiere un componente distinto."
+        else:
+            for dropdown in self.role_dropdowns:
+                dropdown.error_text = None
+        self._shared_changed()
+
+    def _mode_inputs_changed(self) -> None:
+        self._remember_mode_inputs(self.state.active_mode)
+        self.state.update_mode_signature(self.state.active_mode, self._mode_input_signature(self.state.active_mode))
+        self._active_result = self.state.active_result
+        self._clear_results()
+
+    def _mode_values(self, mode: ExtractionMode):
+        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_flow, self.solvent_a, self.solvent_b]
+        if mode is ExtractionMode.HUNTER_NASH:
+            fields.extend((self.solvent_mode, self.solvent_value, self.target_solute))
+        return tuple(field.value for field in fields)
+
+    def _remember_mode_inputs(self, mode: ExtractionMode) -> None:
+        self._mode_input_values[mode] = self._mode_values(mode)
+
+    def _restore_mode_inputs(self, mode: ExtractionMode) -> None:
+        values = self._mode_input_values.get(mode)
+        if not values:
+            return
+        fields = [self.feed_flow, self.feed_a, self.feed_b, self.solvent_flow, self.solvent_a, self.solvent_b]
+        if mode is ExtractionMode.HUNTER_NASH:
+            fields.extend((self.solvent_mode, self.solvent_value, self.target_solute))
+        for field, value in zip(fields, values, strict=True):
+            field.value = value
+        self._update_percentage_complement([self.feed_a, self.feed_b, self.feed_c])
+        self._update_percentage_complement([self.solvent_a, self.solvent_b, self.solvent_c])
+
+    def _mode_input_signature(self, mode: ExtractionMode):
+        return self._mode_input_values.get(mode, self._mode_values(mode))
+
+    def select_mode(self, mode: str) -> None:
+        target = ExtractionMode(mode)
+        self._remember_mode_inputs(self.state.active_mode)
+        self.state.switch_mode(target)
+        self._restore_mode_inputs(target)
+        self.single_stage_section.expanded = target is ExtractionMode.SINGLE_STAGE
+        self.hunter_nash_section.expanded = target is ExtractionMode.HUNTER_NASH
+        if target is ExtractionMode.HUNTER_NASH:
+            self.single_stage_section.controls = [ft.Text("Entradas activas en Hunter–Nash.", size=12, color=GRAPHITE)]
+            self.hunter_nash_section.controls = [*self._process_controls, self.target_solute, self.solvent_mode, self.solvent_value]
+        else:
+            self.single_stage_section.controls = self._process_controls
+            self.hunter_nash_section.controls = [self.target_solute, self.solvent_mode, self.solvent_value]
+        self.mode_buttons[0].style = ft.ButtonStyle(
+            bgcolor=PROCESS_BLUE if target is ExtractionMode.SINGLE_STAGE else LAB_PAPER,
+            color="white" if target is ExtractionMode.SINGLE_STAGE else GRAPHITE,
+        )
+        self.mode_buttons[1].style = ft.ButtonStyle(
+            bgcolor=PROCESS_BLUE if target is ExtractionMode.HUNTER_NASH else LAB_PAPER,
+            color="white" if target is ExtractionMode.HUNTER_NASH else GRAPHITE,
+        )
+        self._active_result = self.state.active_result
+        self.diagram_switches["show_hunter_nash"].disabled = not (
+            self.state.active_mode is ExtractionMode.HUNTER_NASH and self._active_result is not None
+        )
+        self._clear_results()
+        if self._active_result is not None:
+            self._render_result(self._active_result)
+
+    def _clear_results(self) -> None:
+        self.result_summary.controls = []
+        self.result_table.controls = []
+        self.procedure.controls = []
+        self.state.set_diagram_options(self.state.diagram_options)
+
+    def _calculate_single(self):
+        inputs = SingleStageInputs(
+            float(self.feed_flow.value), self._percentage_composition((self.feed_a, self.feed_b, self.feed_c)),
+            float(self.solvent_flow.value), self._percentage_composition((self.solvent_a, self.solvent_b, self.solvent_c)),
+        )
+        self.state.update_mode_signature(ExtractionMode.SINGLE_STAGE, self._mode_input_signature(ExtractionMode.SINGLE_STAGE))
+        return self.single_stage_use_case.execute(self.state.model, inputs)
+
+    def _calculate_hunter_nash(self):
+        solvent = self._percentage_composition((self.solvent_a, self.solvent_b, self.solvent_c))
+        inputs = HunterNashInputs(
+            float(self.feed_flow.value), self._percentage_composition((self.feed_a, self.feed_b, self.feed_c)),
+            SolventMode(self.solvent_mode.value), float(self.solvent_value.value), solvent, float(self.target_solute.value),
+        )
+        self.state.update_mode_signature(ExtractionMode.HUNTER_NASH, self._mode_input_signature(ExtractionMode.HUNTER_NASH))
+        return self.hunter_nash_use_case.execute(self.state.model, inputs)
+
+    def calculate(self, _=None):
+        if self._busy:
+            return
+        self._busy = True
+        self.calculate_button.disabled = True
+        self.status.value = "Preparando el equilibrio…"
+        yield self.status
+        try:
+            common = self._common_inputs()
+            self.state.update_shared_capture(common, signature=(self._capture_revision, common))
+            self.state.accept_shared_model(self.prepare_use_case.execute(common))
+            result = self._calculate_single() if self.state.active_mode is ExtractionMode.SINGLE_STAGE else self._calculate_hunter_nash()
+            self.state.store_result(self.state.active_mode, result)
+            self._active_result = result
+            self._render_result(result)
+            self.diagram_switches["show_hunter_nash"].disabled = self.state.active_mode is not ExtractionMode.HUNTER_NASH
+            self.status.value = "Cálculo completado."
+        except Exception as error:
+            self._active_result = self.state.active_result
+            self.status.value = str(error)
+            self._restore_state()
+        finally:
+            self._busy = False
+            self.calculate_button.disabled = False
+
+    def _render_result(self, result) -> None:
+        heading = ft.Text(
+            "Resultado · " + ("Hunter–Nash" if isinstance(result, HunterNashResult) else "Una etapa"),
+            weight=ft.FontWeight.BOLD,
+            color=PROCESS_BLUE,
+        )
+        if isinstance(result, SingleStageResult):
+            self.result_summary.controls = [
+                heading,
+                ft.Text(f"Mezcla M: {self._format_composition(result.mixture)}"),
+                ft.Text(f"Extracto: {result.extract_flow_kg_h:.3f} kg/h · Refinado: {result.raffinate_flow_kg_h:.3f} kg/h"),
+            ]
+            phases = (("F", result.inputs.feed), ("S", result.inputs.solvent), ("M", result.mixture), ("E", result.equilibrium_line.extract), ("R", result.equilibrium_line.raffinate))
+            rows = [ft.DataRow(cells=[ft.DataCell(ft.Text(label)), *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in composition.as_tuple())]) for label, composition in phases]
+            columns = [ft.DataColumn(ft.Text(label)) for label in ("Corriente", "A", "B", "C")]
+        elif isinstance(result, HunterNashResult):
+            self.result_summary.controls = [
+                heading,
+                ft.Text(f"Etapas teóricas: {result.stage_count}", size=18, weight=ft.FontWeight.BOLD),
+                ft.Text(f"S mínimo: {result.minimum_solvent.controlling_kg_h:.3f} kg/h · S operativo: {result.operating_solvent_kg_h:.3f} kg/h"),
+                ft.Text(f"Punto de mezcla M: {self._format_composition(result.mixture)}"),
+            ]
+            rows = [ft.DataRow(cells=[ft.DataCell(ft.Text(str(stage.number))), *(ft.DataCell(ft.Text(f"{value:.4f}")) for value in (*stage.extract.as_tuple(), *stage.raffinate.as_tuple()))]) for stage in result.stages]
+            columns = [ft.DataColumn(ft.Text(label)) for label in ("Etapa", "E A", "E B", "E C", "R A", "R B", "R C")]
+        else:
+            self.result_summary.controls = [heading]
+            rows, columns = [], [ft.DataColumn(ft.Text("Resultado"))]
+        table = ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34)
+        self.result_table.controls = [ft.ExpansionTile(title="Tabla de resultados", controls=[ft.Row(scroll=ft.ScrollMode.AUTO, controls=[table])], maintain_state=True, bgcolor=LAB_PAPER)]
+        self.procedure.controls = [ft.Markdown(build_procedure(result), selectable=True)]
+
+    @staticmethod
+    def _format_composition(composition: TernaryComposition) -> str:
+        return "A={:.4f} · B={:.4f} · C={:.4f}".format(*composition.as_tuple())
+
+    def _restore_state(self) -> None:
+        self.calculate_button.disabled = False
+        self.diagram_button.disabled = False
+
+    def _option_changed(self, **changes) -> None:
+        current = self.state.diagram_options
+        values = {name: getattr(current, name) for name in DiagramOptions.__dataclass_fields__}
+        values.update(changes)
+        self.state.set_diagram_options(DiagramOptions(**values))
+
+    async def _diagram_clicked(self, _=None):
+        await self.request_diagram()
+
+    async def request_diagram(self) -> None:
+        if self._chart_request_active or self._active_result is None:
+            return
+        if self.state.cached_chart_image is not None:
+            self._show_diagram(self.state.cached_chart_image)
+            return
+        self._chart_request_active = True
+        self.diagram_button.disabled = True
+        self.diagram_busy = True
+        self.status.value = "Dibujando diagrama…"
+        try:
+            from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
+                build_hunter_nash_chart_data,
+                build_single_stage_chart_data,
+            )
+            from destilacion_playstore.features.hunter_nash.presentation.chart_renderer import render_ternary_chart
+
+            if self.state.active_mode is ExtractionMode.SINGLE_STAGE:
+                chart_data = build_single_stage_chart_data(self._active_result, self.state.diagram_options)
+            else:
+                chart_data = build_hunter_nash_chart_data(
+                    self.state.model.system, self._active_result, self.state.diagram_options
+                )
+            image = await asyncio.to_thread(render_ternary_chart, chart_data, self.state.diagram_options)
+            if self.state.active_result is not None:
+                self.state.cache_chart_image(image)
+            self.status.value = "Diagrama listo."
+            self._show_diagram(image)
+        except Exception as error:
+            self.status.value = f"No se pudo dibujar el diagrama: {error}"
+            self._restore_state()
+        finally:
+            self._chart_request_active = False
+            self.diagram_busy = False
+            self.diagram_button.disabled = False
+
+    def _show_diagram(self, image: bytes) -> None:
+        viewer = ft.InteractiveViewer(
+            content=ft.Image(src=image, fit=ft.BoxFit.CONTAIN),
+            min_scale=0.6,
+            max_scale=5,
+            boundary_margin=ft.Margin.all(80),
+            pan_enabled=True,
+            scale_enabled=True,
+            trackpad_scroll_causes_scale=True,
+        )
+        reset = ft.TextButton("Restablecer zoom")
+        close = ft.TextButton("Cerrar")
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Diagrama de equilibrio ternario"),
+            content=ft.Container(width=320, height=380, content=viewer),
+            actions=[reset, close],
+        )
+        reset.on_click = lambda _: viewer.reset()
+        close.on_click = lambda _: self._close_dialog(dialog)
+        page = self._attached_page()
+        if page is not None:
+            page.show_dialog(dialog)
+
+    def _close_dialog(self, dialog) -> None:
+        page = self._attached_page()
+        if page is not None:
+            page.pop_dialog()
+
+    def _attached_page(self):
+        try:
+            return self.control.page
+        except RuntimeError:
+            return None
