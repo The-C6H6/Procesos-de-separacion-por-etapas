@@ -179,7 +179,6 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
             f"Refinado | {result.raffinate_flow_kg_h:.4f} | {_composition(result.equilibrium_line.raffinate)}",
             f"Origen del equilibrio: {result.equilibrium_line.origin.value}",
             f"Residuo global: {result.global_balance_residual:.6g} kg/h",
-            *(f"Advertencia: {warning}" for warning in (*result.system.warnings, *result.warnings, *result.equilibrium_line.warnings)),
         ]
     return [
         *experimental_table,
@@ -195,8 +194,13 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
             for stage in result.stages
         ),
         f"Numero de etapas completas: {result.stage_count}",
-        *(f"Advertencia: {warning}" for warning in (*result.system.warnings, *result.minimum_solvent.warnings, *result.warnings)),
     ]
+
+
+def _warning_section(report: TernaryPdfReport) -> list[str]:
+    if not report.warnings:
+        return ["## Advertencias", "Ninguna."]
+    return ["## Advertencias", *(f"- {warning}" for warning in report.warnings)]
 
 
 def export_pdf(report: TernaryPdfReport) -> bytes:
@@ -216,7 +220,14 @@ def export_pdf(report: TernaryPdfReport) -> bytes:
     pdf.set_font("Helvetica", "B", 16)
     pdf.multi_cell(0, 9, "Extraccion liquido-liquido ternaria")
     pdf.set_font("Helvetica", size=9)
-    _write_lines(pdf, ["## Modo activo: " + report.mode.value, *_result_lines(report.result)])
+    _write_lines(
+        pdf,
+        [
+            "## Modo activo: " + report.mode.value,
+            *_result_lines(report.result),
+            *_warning_section(report),
+        ],
+    )
     _write_lines(pdf, report.procedure.splitlines())
     if pdf.get_y() > 140:
         pdf.add_page()

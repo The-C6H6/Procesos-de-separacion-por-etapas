@@ -182,6 +182,21 @@ def test_pdf_report_exposes_immutable_consistent_system_and_canonical_warnings(
         report.warnings = ()
 
 
+def test_pdf_includes_canonical_warning_for_extrapolated_hunter_nash_stage(
+    hunter_nash_result,
+):
+    extrapolated_stage = replace(
+        hunter_nash_result.stages[0],
+        tie_line_origin=TieLineOrigin.EXTRAPOLATED,
+    )
+    result = replace(hunter_nash_result, stages=(extrapolated_stage,))
+    report = build_pdf_report(result, build_pdf_procedure(result))
+
+    expected_warning = "Una o más líneas de reparto del escalonamiento son extrapoladas."
+    assert expected_warning in report.warnings
+    assert expected_warning in _text(export_pdf(report))
+
+
 def test_pdf_rejects_chart_data_for_a_different_mode(single_stage_result):
     chart = build_single_stage_chart_data(single_stage_result, DiagramOptions())
     with pytest.raises(ValueError, match="mode"):

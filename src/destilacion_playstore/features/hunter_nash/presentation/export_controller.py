@@ -85,7 +85,8 @@ class ExportController:
                 raise ExportError("No se pudo compartir el PDF; se conservó para guardarlo") from error
             self._ensure_snapshot(state, mode, result)
             if outcome.status is ft.ShareResultStatus.SUCCESS:
-                state.clear_pending_pdf_fallback()
+                if state.pending_pdf_fallback is not None:
+                    state.clear_pending_pdf_fallback()
                 return ExportOutcome(True, filename, "PDF compartido")
             state.set_pending_pdf_fallback(data)
             return ExportOutcome(False, filename, "PDF generado; puedes guardarlo desde la opción disponible")
@@ -109,7 +110,8 @@ class ExportController:
                 src_bytes=data,
             )
             ExportController._ensure_snapshot(state, mode, result)
-            state.clear_pending_pdf_fallback()
+            if state.pending_pdf_fallback is data:
+                state.clear_pending_pdf_fallback()
         except ExportError:
             raise
         except Exception as error:

@@ -140,6 +140,29 @@ def test_successful_native_share_does_not_preserve_a_fallback(hunter_nash_result
     assert state.pending_pdf_fallback is None
 
 
+def test_successful_export_preserves_fallback_owned_by_other_mode(
+    hunter_nash_result, single_stage_result, monkeypatch
+):
+    async def scenario():
+        state = _current_state(hunter_nash_result)
+        state.set_pending_pdf_fallback(b"hunter-nash-fallback")
+        state.switch_mode(ExtractionMode.SINGLE_STAGE)
+        state.update_mode_signature(ExtractionMode.SINGLE_STAGE, "single")
+        state.store_result(ExtractionMode.SINGLE_STAGE, single_stage_result)
+        monkeypatch.setattr(ft.ShareFile, "from_bytes", lambda data, **kwargs: "share-file")
+
+        outcome = await ExportController(
+            share=_Share(ft.ShareResultStatus.SUCCESS),
+            pdf_exporter=lambda _: b"%PDF-single-stage",
+        ).export_pdf_and_share(state)
+
+        assert outcome.shared
+        state.switch_mode(ExtractionMode.HUNTER_NASH)
+        assert state.pending_pdf_fallback == b"hunter-nash-fallback"
+
+    asyncio.run(scenario())
+
+
 def test_pending_pdf_can_be_saved_with_native_file_picker(hunter_nash_result):
     class Picker:
         async def save_file(self, **kwargs):
@@ -248,6 +271,38 @@ def test_mode_switch_during_save_does_not_clear_pending_fallback(
             await save_task
         state.switch_mode(ExtractionMode.SINGLE_STAGE)
         assert state.pending_pdf_fallback == b"single-stage-fallback"
+
+    asyncio.run(scenario())
+
+
+def test_replaced_fallback_survives_save_when_mode_changes_away_and_back(
+    hunter_nash_result, single_stage_result
+):
+    async def scenario():
+        state = _current_state(hunter_nash_result)
+        state.switch_mode(ExtractionMode.SINGLE_STAGE)
+        state.update_mode_signature(ExtractionMode.SINGLE_STAGE, "single")
+        state.store_result(ExtractionMode.SINGLE_STAGE, single_stage_result)
+        state.set_pending_pdf_fallback(b"single-stage-pdf")
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class PendingPicker:
+            async def save_file(self, **kwargs):
+                assert kwargs["src_bytes"] == b"single-stage-pdf"
+                started.set()
+                await release.wait()
+
+        save_task = asyncio.create_task(
+            ExportController.save_pending_pdf(state, PendingPicker())
+        )
+        await started.wait()
+        state.switch_mode(ExtractionMode.HUNTER_NASH)
+        state.set_pending_pdf_fallback(b"replacement-hunter-pdf")
+        state.switch_mode(ExtractionMode.SINGLE_STAGE)
+        release.set()
+        await save_task
+        state.switch_mode(ExtractionMode.HUNTER_NASH)
+        assert state.pending_pdf_fallback == b"replacement-hunter-pdf"
 
     asyncio.run(scenario())
 
