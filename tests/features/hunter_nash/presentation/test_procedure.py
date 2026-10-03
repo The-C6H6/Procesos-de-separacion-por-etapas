@@ -156,5 +156,20 @@ def test_hunter_nash_screen_and_pdf_procedures_include_full_academic_audit(smoot
         assert "rama de refinado" in output
         assert "componente declarado como soluto (B)" in output
         assert "0.20000" in output
+        assert "R_N objetivo" in output
+        assert "R_N alcanzado" in output
+        assert "reconcili" in output
+        assert "E1 y P utilizan el refinado alcanzado" in output
 
     assert "visibilidad académica completa" in pdf
+
+
+def test_hunter_nash_procedure_does_not_assign_target_to_e1_or_operating_point(smooth_ternary_inputs):
+    model = named_model(smooth_ternary_inputs)
+    result = hunter_nash_result(model.system)
+    procedure = build_procedure(result)
+    achieved = "A={:.4f}, B={:.4f}, C={:.4f}".format(*result.achieved_raffinate.as_tuple())
+    target = "A={:.4f}, B={:.4f}, C={:.4f}".format(*result.target_raffinate.as_tuple())
+    assert f"R_N alcanzado: {achieved}" in procedure
+    assert f"R_N objetivo: {target}" in procedure
+    assert f"refinado alcanzado: {target}" not in procedure

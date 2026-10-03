@@ -30,6 +30,7 @@ from destilacion_playstore.features.hunter_nash.presentation.procedure import bu
 from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
 from destilacion_playstore.features.hunter_nash.infrastructure.pdf_exporter import (
     TernaryPdfReport,
+    _result_lines,
     build_pdf_report,
     export_pdf,
 )
@@ -146,6 +147,8 @@ def test_hunter_nash_pdf_has_only_active_result_and_smin_construction(hunter_nas
     assert "Origen: estimado" in text
     assert "Smin" in text or "mínimo" in text
     assert "Etapa 1" in text
+    assert "R_N objetivo" in text
+    assert "R_N alcanzado" in text
     assert "Una etapa" not in text
     assert report.chart_data.experimental_points
     assert report.chart_data.experimental_tie_lines
@@ -161,9 +164,13 @@ def test_hunter_nash_pdf_has_only_active_result_and_smin_construction(hunter_nas
         "F a M min (Smin)": (hunter_nash_result.inputs.feed, candidate.mixture),
         "S a M min (Smin)": (hunter_nash_result.inputs.solvent, candidate.mixture),
         "E max a M min (Smin)": (candidate.extract, candidate.mixture),
-        "R_N a M min (Smin)": (hunter_nash_result.target_raffinate, candidate.mixture),
+        "R_N objetivo a M min (Smin)": (hunter_nash_result.target_raffinate, candidate.mixture),
     }
     assert {label: segments[label] for label in expected} == expected
+    operational_lines = report.chart_data.operating_lines[:2]
+    assert all(line.end == hunter_nash_result.achieved_raffinate for line in operational_lines)
+    target_minimum_line = next(line for line in report.chart_data.operating_lines if "R_N" in line.label and "Smin" in line.label)
+    assert target_minimum_line.start == hunter_nash_result.target_raffinate
 
 
 def test_pdf_report_exposes_immutable_consistent_system_and_canonical_warnings(
@@ -180,6 +187,15 @@ def test_pdf_report_exposes_immutable_consistent_system_and_canonical_warnings(
         report.system = system
     with pytest.raises((FrozenInstanceError, AttributeError, TypeError)):
         report.warnings = ()
+
+
+def test_pdf_summary_does_not_repeat_coincident_target_and_achieved_raffinate(hunter_nash_result):
+    result = replace(hunter_nash_result, target_raffinate=hunter_nash_result.achieved_raffinate)
+
+    lines = _result_lines(result)
+
+    assert f"R_N: A={result.achieved_raffinate.a:.4f}  B={result.achieved_raffinate.b:.4f}  C={result.achieved_raffinate.c:.4f}" in lines
+    assert not any(line.startswith("R_N objetivo:") or line.startswith("R_N alcanzado:") for line in lines)
 
 
 def test_pdf_includes_canonical_warning_for_extrapolated_hunter_nash_stage(

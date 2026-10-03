@@ -392,6 +392,10 @@ def test_hunter_nash_render_shows_e1_p_and_stored_stage_flow_origin_and_residual
 
     summary = " ".join(control.value for control in view.result_summary.controls if isinstance(control, ft.Text))
     assert "E1" in summary and "P" in summary
+    assert "R_N objetivo" in summary
+    assert "R_N alcanzado" in summary
+    assert view._format_composition(result.achieved_raffinate) in summary
+    assert view._format_composition(result.target_raffinate) in summary
     table = view.result_table.controls[0].controls[0].controls[0].controls[0]
     labels = [column.label.value for column in table.columns]
     assert labels == [
@@ -403,3 +407,19 @@ def test_hunter_nash_render_shows_e1_p_and_stored_stage_flow_origin_and_residual
         "12.500", "87.500", "experimental", "0.005000", "—", "0.440000",
         "0.110000", "-0.220000", "0.330000"
     ]
+
+
+def test_hunter_nash_summary_shows_one_raffinate_when_objective_is_reached(smooth_ternary_inputs) -> None:
+    from dataclasses import replace
+
+    result = _hunter_nash_result(build_equilibrium_system(smooth_ternary_inputs))
+    result = replace(result, target_raffinate=result.achieved_raffinate)
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+
+    view._render_result(result)
+
+    raffinate_lines = [
+        control.value for control in view.result_summary.controls
+        if isinstance(control, ft.Text) and "R_N" in control.value
+    ]
+    assert raffinate_lines == [f"R_N: {view._format_composition(result.achieved_raffinate)}"]

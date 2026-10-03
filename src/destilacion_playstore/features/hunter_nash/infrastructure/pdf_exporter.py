@@ -105,7 +105,7 @@ def _canonical_chart(result: SingleStageResult | HunterNashResult) -> TernaryCha
             ChartLine("F a M min (Smin)", result.inputs.feed, candidate.mixture),
             ChartLine("S a M min (Smin)", result.inputs.solvent, candidate.mixture),
             ChartLine("E max a M min (Smin)", candidate.extract, candidate.mixture),
-            ChartLine("R_N a M min (Smin)", result.target_raffinate, candidate.mixture),
+            ChartLine("R_N objetivo a M min (Smin)", result.target_raffinate, candidate.mixture),
         ),
     )
 
@@ -180,6 +180,14 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
             f"Origen del equilibrio: {result.equilibrium_line.origin.value}",
             f"Residuo global: {result.global_balance_residual:.6g} kg/h",
         ]
+    raffinate_lines = (
+        [f"R_N: {_composition(result.achieved_raffinate)}"]
+        if result.target_raffinate == result.achieved_raffinate
+        else [
+            f"R_N objetivo: {_composition(result.target_raffinate)}",
+            f"R_N alcanzado: {_composition(result.achieved_raffinate)}",
+        ]
+    )
     return [
         *experimental_table,
         "## Resultados Hunter-Nash",
@@ -187,7 +195,8 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
         f"S operativo = {result.operating_solvent_kg_h:.4f} kg/h; modo = {result.inputs.solvent_mode.value}; composicion: {_composition(result.inputs.solvent)}",
         f"Smin = {result.minimum_solvent.controlling_kg_h:.4f} kg/h",
         f"M: {_composition(result.mixture)}; E1: {_composition(result.first_extract)}",
-        f"P: x={result.operating_point.x:.5f}, y={result.operating_point.y:.5f}; RN: {_composition(result.target_raffinate)}",
+        f"P: x={result.operating_point.x:.5f}, y={result.operating_point.y:.5f}",
+        *raffinate_lines,
         "Etapa | E(A,B,C) | R(A,B,C) | E kg/h | R kg/h | Origen | Residuo equilibrio | Residuo balance",
         *(
             f"{stage.number} | {_composition(stage.extract)} | {_composition(stage.raffinate)} | {stage.extract_flow_kg_h} | {stage.raffinate_flow_kg_h} | {stage.tie_line_origin.value} | {stage.equilibrium_residual:.6g} | {stage.global_balance_residual_kg_h:.6g}"

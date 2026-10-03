@@ -164,8 +164,10 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
         ),
         *_minimum_solvent_lines(result.minimum_solvent),
         "## Construcción M, E₁ y P",
-        "M se obtiene por balance entre F y S. La recta M–R_N se prolonga hasta la rama del extracto para obtener E₁. "
-        "El punto fijo de operación satisface $P=(S-R_N)\\cap(F-E_1)$ y se reutiliza en cada etapa.",
+        "Smin se evalúa contra el objetivo solicitado R_N. M se obtiene por balance entre F y S; "
+        "después, la recta M–R_N alcanzado se prolonga hasta la rama del extracto para obtener E₁.",
+        "El punto fijo de operación usa el refinado alcanzado: $P=(S-R_N^{alcanzado})\\cap(F-E_1)$ "
+        "y se reutiliza en cada etapa.",
         f"R_N se ubicó sobre la rama de refinado usando la fracción objetivo "
         f"{inputs.target_raffinate_solute_fraction:.5f} del componente declarado como soluto ({solute_key}).",
         f"$S_{{min}}={result.minimum_solvent.controlling_kg_h:.4f}$ kg/h; "
@@ -174,6 +176,9 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
         f"E₁: {_composition(result.first_extract)}.",
         f"R_N objetivo: {_composition(result.target_raffinate)}; fracción objetivo del soluto = "
         f"{inputs.target_raffinate_solute_fraction:.5f}.",
+        "Se reconcilia el objetivo solicitado con la cascada entera almacenada, sin ajustar ni interpolar una etapa.",
+        f"R_N alcanzado: {_composition(result.achieved_raffinate)} (refinado de la última etapa completa).",
+        "E1 y P utilizan el refinado alcanzado para cerrar los balances de la cascada completa.",
         f"P (coordenadas cartesianas): x={result.operating_point.x:.6f}, y={result.operating_point.y:.6f}.",
         "## Escalonamiento Hunter–Nash",
     ]

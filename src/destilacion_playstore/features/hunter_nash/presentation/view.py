@@ -463,6 +463,14 @@ class HunterNashView:
                 ft.Text(f"S mínimo: {result.minimum_solvent.controlling_kg_h:.3f} kg/h · S operativo: {result.operating_solvent_kg_h:.3f} kg/h"),
                 ft.Text(f"Punto de mezcla M: {self._format_composition(result.mixture)}"),
                 ft.Text(f"Extracto E1: {self._format_composition(result.first_extract)}"),
+                *(
+                    [ft.Text(f"R_N: {self._format_composition(result.achieved_raffinate)}")]
+                    if result.target_raffinate == result.achieved_raffinate
+                    else [
+                        ft.Text(f"R_N objetivo: {self._format_composition(result.target_raffinate)}"),
+                        ft.Text(f"R_N alcanzado: {self._format_composition(result.achieved_raffinate)}"),
+                    ]
+                ),
                 ft.Text(f"Punto de operación P: x={result.operating_point.x:.4f}, y={result.operating_point.y:.4f}"),
             ]
             labels = (

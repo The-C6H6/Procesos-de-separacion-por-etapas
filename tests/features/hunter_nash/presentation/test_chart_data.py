@@ -145,8 +145,13 @@ def test_hunter_nash_projection_contains_every_equilibrium_and_operating_constru
     ]
     assert len(data.operating_lines) == 2 * (len(result.stages) - 1) + 3
     assert {point.label for point in data.process_points} >= {
-        "F", "S", "M", "R_N", "E_1", "P", "R_1", "E_2", "R_2"
+        "F", "S", "M", "R_N objetivo", "R_N alcanzado", "E_1", "P", "R_1", "E_2", "R_2"
     }
+    points = {point.label: point.coordinate for point in data.process_points}
+    assert points["R_N objetivo"] == result.target_raffinate
+    assert points["R_N alcanzado"] == result.achieved_raffinate
+    assert data.operating_lines[0].end == result.achieved_raffinate
+    assert data.operating_lines[1].end == result.achieved_raffinate
     first_stage_operating = data.operating_lines[3:5]
     assert first_stage_operating[0].start == result.stages[0].raffinate
     assert first_stage_operating[0].end == result.operating_point
@@ -178,7 +183,19 @@ def test_hiding_hunter_nash_steps_keeps_essential_points_and_initial_constructio
     )
 
     assert data.stepping_available
-    assert {point.label for point in data.process_points} == {"F", "S", "M", "R_N", "E_1", "P"}
-    assert [line.label for line in data.operating_lines] == ["E₁–M–R_N", "S–R_N", "F–E₁"]
+    assert {point.label for point in data.process_points} == {"F", "S", "M", "R_N objetivo", "R_N alcanzado", "E_1", "P"}
+    assert [line.label for line in data.operating_lines] == ["E₁–M–R_N alcanzado", "S–R_N alcanzado", "F–E₁"]
     assert data.equilibrium_lines == ()
     assert data.binodal_extract and data.binodal_raffinate
+
+
+def test_hunter_nash_projection_does_not_duplicate_coincident_target_and_achieved_points(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    result = replace(result, target_raffinate=result.achieved_raffinate)
+
+    data = build_hunter_nash_chart_data(model.system, result)
+
+    objective_points = [point for point in data.process_points if point.label in ("R_N", "R_N objetivo", "R_N alcanzado")]
+    assert len(objective_points) == 1
+    assert objective_points[0].label == "R_N"

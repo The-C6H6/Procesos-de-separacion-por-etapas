@@ -157,17 +157,25 @@ def build_hunter_nash_chart_data(
     if result is None:
         return data
 
+    target_and_achieved = (
+        {"R_N": result.achieved_raffinate}
+        if result.target_raffinate == result.achieved_raffinate
+        else {
+            "R_N objetivo": result.target_raffinate,
+            "R_N alcanzado": result.achieved_raffinate,
+        }
+    )
     labels: dict[str, ChartCoordinate] = {
         "F": result.inputs.feed,
         "S": result.inputs.solvent,
         "M": result.mixture,
-        "R_N": result.target_raffinate,
+        **target_and_achieved,
         "E_1": result.first_extract,
         "P": result.operating_point,
     }
     initial_operating_lines = [
-        ChartLine(_label("E₁–M–R_N", options), result.first_extract, result.target_raffinate),
-        ChartLine(_label("S–R_N", options), result.inputs.solvent, result.target_raffinate),
+        ChartLine(_label("E₁–M–R_N alcanzado", options), result.first_extract, result.achieved_raffinate),
+        ChartLine(_label("S–R_N alcanzado", options), result.inputs.solvent, result.achieved_raffinate),
         ChartLine(_label("F–E₁", options), result.inputs.feed, result.first_extract),
     ]
     if not options.show_hunter_nash:
