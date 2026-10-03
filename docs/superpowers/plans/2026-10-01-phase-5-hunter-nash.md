@@ -21,7 +21,7 @@
 - Single-stage and Hunter-Nash use the same ordered parametric `E(t) ↔ R(t)` equilibrium service.
 - Use PCHIP only inside the experimental interval; use bounded linear endpoint continuation for controlled extrapolation and retain `experimental | interpolated | extrapolated` provenance.
 - Accept an optional explicit plait point; otherwise estimate it and mark it `estimated`. Do not present an estimate as experimental.
-- Hunter-Nash accepts only the target solute fraction in `R_N`, locates the point on the raffinate branch, and reports the integer number of complete stages that reaches or crosses the target.
+- Hunter-Nash accepts only the requested target solute fraction in `R_N`; this target defines `Smin`. With feed and operating solvent fixed, a bounded shooting/fixed-point solve reconciles the full integer-stage cascade. The actual terminal composition is `achieved_raffinate`, and the selected cascade reaches/passes the target without an earlier penultimate crossing.
 - Direct solvent requires `S > Smin`; multiple mode requires a factor greater than one.
 - The binodal curve is always visible. Grid, experimental points, experimental tie-lines, labels, and Hunter-Nash stepping are independent presentation options and never trigger a solver.
 - The enlarged diagram supports pinch zoom, pan, and reset; it has no tooltips, point selection, or direct editing.
@@ -196,13 +196,24 @@ class HunterNashResult:
     operating_solvent_kg_h: float
     mixture: TernaryComposition
     first_extract: TernaryComposition
-    operating_point: TernaryComposition
+    operating_point: CartesianPoint
     stages: tuple[HunterNashStage, ...]
     warnings: tuple[str, ...]
 
     @property
     def stage_count(self) -> int: ...
+
+    @property
+    def achieved_raffinate(self) -> TernaryComposition: ...
 ```
+
+`target_raffinate` is the requested design endpoint and remains the basis for
+`Smin`. `achieved_raffinate` is a property returning the actual composition
+of the last complete balanced stage, avoiding a duplicate stored value. UI,
+chart, procedure, and PDF distinguish the two; if they
+are exactly equal they may display a single `R_N`. Smin geometry uses the
+target, while operational `M`, `E1`, `P`, and stepping use the achieved
+raffinate.
 
 ---
 
@@ -544,7 +555,7 @@ git commit -m "feat: calculate Hunter-Nash minimum solvent"
 
 - [ ] **Step 1: Write failing target and construction tests**
 
-Cover unique target solute lookup on the raffinate branch, endpoint target, no target, two physical targets, wrong extraction direction, `M`, `E1`, and fixed `P`, plus nearly parallel `S-R_N` and `F-E1`. Ambiguous targets and degenerate constructions must use specific controlled errors.
+Cover unique target solute lookup on the raffinate branch, endpoint target, no target, two physical targets, wrong extraction direction, `M`, `E1`, and fixed `P`, plus nearly parallel `S-target` and `F-E1`. Assert `target_raffinate` remains the Smin endpoint. Cover a unique physical extract-branch intersection on the infinite `R_i-P` line when its parameter is below 1 and controlled ambiguity for multiple distinct intersections. Ambiguous targets and degenerate constructions must use specific controlled errors.
 
 - [ ] **Step 2: Run construction tests and verify red**
 
@@ -554,15 +565,15 @@ Expected: FAIL because the Hunter-Nash solver is absent.
 
 - [ ] **Step 3: Implement target lookup and initial construction**
 
-Normalize the target role through `ComponentRoleMap`, retain the resulting A/B/C composition, calculate `Smin` and operating `S`, then calculate `M`, `E1`, and `P` using domain geometry only.
+Normalize the target role through `ComponentRoleMap`, retain the resulting A/B/C composition, calculate target-based `Smin` and operating `S`, then form a target-based geometric staircase estimate using domain geometry only. The reconciled shooting trials must rebuild operational `M`, `E1`, and `P` from each candidate terminal raffinate.
 
-- [ ] **Step 4: Write failing stepping tests**
+- [ ] **Step 4: Write failing stepping and shooting tests**
 
-Assert each full stage records `E_i`, equilibrium `R_i`, the `R_i-P-E_(i+1)` construction, tie-line origin/parameter, and residuals. Cover exact target, crossing target, extrapolated stage, progress loss, repeated point, cycle, absent next intersection, and maximum-stage safeguard. Assert stage count is integer, the final point reaches or crosses the target in the role-normalized direction, no target clamping occurs, and no fractional stage field exists.
+Assert each full stage records `E_i`, equilibrium `R_i`, the infinite `R_i-P` construction, tie-line origin/parameter, and residuals. Cover exact target, crossing target, extrapolated stage, progress loss, repeated point, cycle, absent or multiple distinct next intersections, and maximum-stage safeguard. Add shooting regressions proving that with fixed `F` and operating `S`, each integer-count trial rebuilds the operational construction using its candidate terminal raffinate, solves final-raffinate self-consistency, chooses the first cascade reaching/passing the objective, and rejects a cascade whose penultimate raffinate already reaches it. Cover adaptive bounds, rootless/no-cascade termination, and exhaustion of the global 64-candidate evaluation budget. Assert target remains the Smin design endpoint, achieved composition comes from the last full balanced stage, and neither composition clamping nor a fractional stage is reported.
 
-- [ ] **Step 5: Implement integer stage stepping**
+- [ ] **Step 5: Implement bounded integer shooting and stage stepping**
 
-Use one complete equilibrium pair per stage and stop only after the stored `R_i` reaches or passes the target. Deduplicate points with the centralized cycle tolerance and enforce the centralized stage maximum.
+Use one complete equilibrium pair per stage. Seed the integer count from the geometric staircase, then adaptively bracket/refine the terminal-raffinate shooting fixed point for each relevant count. Keep feed `F` and operating `S` fixed, rebuild `M/E1/P` from each candidate terminal raffinate, and select the first self-consistent cascade reaching/passing the requested objective whose penultimate raffinate has not already reached it. Bound the search globally to 64 candidate cascades and return a controlled error on no solution or exhausted budget. Deduplicate points with the centralized cycle tolerance and enforce the centralized stage maximum. Never clamp the achieved composition to the target or create a fractional stage.
 
 - [ ] **Step 6: Write failing countercurrent-flow tests**
 
@@ -668,7 +679,7 @@ Do not persist to SQLite, preferences, or files. `can_export` is true only when 
 
 - [ ] **Step 4: Write failing projection and procedure tests**
 
-Assert original A/B/C labels after role normalization; binodal always present; optional layers match `DiagramOptions`; single-stage points/lines; every Hunter-Nash equilibrium and operating construction; stepping unavailable without a valid Hunter-Nash result; provenance/warnings; and complete Markdown sections for common system, ordering, plait, interpolation/extrapolation, balances, `Smin`, `M/E1/P`, stages, and integer stopping convention.
+Assert original A/B/C labels after role normalization; binodal always present; optional layers match `DiagramOptions`; single-stage points/lines; Hunter-Nash target and achieved raffinate separately projected and labeled (one `R_N` label only when compositions are exactly equal); Smin geometry ends at target while operating constructions use achieved raffinate; every Hunter-Nash equilibrium and infinite-line operating construction; stepping unavailable without a valid Hunter-Nash result; provenance/warnings; and complete Markdown sections for common system, ordering, plait, interpolation/extrapolation, balances, target-based `Smin`, achieved-raffinate-based `M/E1/P`, stages, shooting reconciliation, and integer stopping convention.
 
 - [ ] **Step 5: Implement pure projections**
 
@@ -831,7 +842,7 @@ git commit -m "feat: add mobile liquid extraction interface"
 
 - [ ] **Step 1: Write failing PDF content tests**
 
-For each mode assert `%PDF-` bytes, common component/role/tie-line data, explicit/estimated plait origin, active inputs/results, warnings, complete procedure, high-resolution canonical ternary image, and appropriate result tables. Assert single-stage PDF contains no Hunter-Nash result and Hunter-Nash PDF contains no stale single-stage result. Assert canonical PDF includes academic layers even when screen switches hide them.
+For each mode assert `%PDF-` bytes, common component/role/tie-line data, explicit/estimated plait origin, active inputs/results, warnings, complete procedure, high-resolution canonical ternary image, and appropriate result tables. Assert Hunter-Nash PDF distinguishes target and achieved raffinate (or deduplicates exact equality), draws target-based Smin geometry and achieved-raffinate-based operational geometry, and documents the shooting reconciliation and integer-stage audit. Assert single-stage PDF contains no Hunter-Nash result and Hunter-Nash PDF contains no stale single-stage result. Assert canonical PDF includes academic layers even when screen switches hide them.
 
 - [ ] **Step 2: Run and verify red**
 
@@ -881,23 +892,29 @@ git commit -m "feat: export active liquid extraction result"
 
 - [ ] **Step 1: Add the academic fixtures before pinning outputs**
 
-Transcribe the mass-percentage feed, solvent, and paired experimental equilibrium values used by `Ext liq liq part2 v1.pdf` and `Ext liq liq part3 v10.pdf` into test fixtures with comments naming the source page/section. Preserve declared extract/raffinate endpoints and do not put this data in production.
+Transcribe the mass-percentage feed, solvent, and paired experimental equilibrium values used by `Ext liq liq part2 v1.pdf` and `Ext liq liq part3 v10.pdf` into test fixtures with comments naming the source page/section. Preserve declared extract/raffinate endpoints and do not put this data in production. The Part 2 tie-line used by the regression is `INTERPOLATED` under the exact paired-endpoint model; preserve the material's graphical/extrapolated reading as an audited discrepancy, not as required provenance.
 
 - [ ] **Step 2: Write the single-stage academic regression**
 
-Use the published `45 kg` feed and `22.75 kg` water treatment case. Assert total/component balances tightly and assert calculated phase compositions/flows lie within tolerances justified by the graphical source, including extrapolated provenance when the published construction requires it.
+Use the published `45 kg` feed and `22.75 kg` water treatment case. Assert total/component balances tightly, `INTERPOLATED` tie-line provenance under the exact paired-endpoint model, and phase compositions/flows within tolerances justified by the graphical source. Record the source's graphical/extrapolation reading as a discrepancy rather than requiring extrapolated provenance.
 
 - [ ] **Step 3: Write the Hunter-Nash academic regression**
 
-Assert the full audit, physical balances, target reached/crossed, integer stages, and approximate graphical anchors:
+Assert the full audit, physical balances, requested objective versus actual achieved terminal raffinate, integer stages, and exact paired-endpoint PCHIP outputs:
 
 ```python
-assert result.minimum_solvent.controlling_kg_h == pytest.approx(233.0, abs=12.0)
-assert result.operating_solvent_kg_h == pytest.approx(350.0, abs=20.0)
-assert result.stage_count in range(4, 7)
+assert result.target_raffinate.a == pytest.approx(0.10)
+assert result.minimum_solvent.controlling_kg_h == pytest.approx(462.0080863923127, abs=1e-9)
+assert result.operating_solvent_kg_h == pytest.approx(693.012129588469, abs=1e-9)
+assert result.stage_count == 4
+assert result.achieved_raffinate.a == pytest.approx(0.083883819, abs=2e-8)
 ```
 
-Do not force exact slide coordinates or exactly five stages if the validated numerical interpolation yields a nearby complete-stage result.
+The slide readings near `Smin ≈ 233 kg/h`, `S ≈ 350 kg/h`, and 5 stages
+remain an audited graphical discrepancy, not normative assertions to force.
+Independently recompute all stage and overall balances. Assert Part 2's
+`INTERPOLATED` provenance and record why it differs from the graphical
+extrapolation/reading in the source material.
 
 - [ ] **Step 4: Run all Phase 5 tests**
 
@@ -972,7 +989,18 @@ ordered paired experimental tie-lines + explicit/estimated plait
         ↓
 shared TernaryEquilibriumModel: E(t) ↔ R(t)
         ├──────────── single stage: F + S → M → E + R
-        └──────────── Hunter-Nash: RN → Smin → S → M/E1/P → stages
+        └──────────── Hunter-Nash requested objective R_N
+                                      ↓ defines
+                                    Smin
+                                      ↓ with fixed F, select operating S
+                         integer-count shooting / fixed-point search
+                         ├─ candidate terminal raffinate per stage count
+                         ├─ rebuild M/E1/P and step the full cascade
+                         └─ accept first consistent count; penultimate > target
+                                      ↓
+                              achieved R_N = stages[-1].raffinate
+                                      ↓
+                         final M/E1/P and balanced cascade
                                       ↓
                               immutable active result
                          ┌───────────┼────────────┐

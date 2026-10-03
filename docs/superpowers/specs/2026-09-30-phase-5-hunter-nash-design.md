@@ -335,8 +335,11 @@ The user enters only the target solute percentage for `R_N`. The solver finds
 the corresponding point on the raffinate binodal branch. No solution or more
 than one physically distinct solution is a controlled error.
 
-The target must represent extraction progress relative to the feed and must be
-reachable on the modeled raffinate branch.
+The requested target must represent extraction progress relative to the feed
+and lie on the modeled raffinate branch. It remains the design objective and
+defines `Smin`. `achieved_raffinate` is exposed separately as a derived value
+from `stages[-1].raffinate`; it may differ from the objective and is not
+duplicated result state.
 
 ## Minimum and Operating Solvent
 
@@ -345,7 +348,7 @@ The minimum-solvent construction follows the academic Hunter-Nash method:
 1. find all physical tie-line candidates whose infinite extension contains
    the feed point `F`;
 2. retain the extract endpoint of each as an `Emax` candidate;
-3. intersect the line `Emax-R_N` with the feed-solvent line `F-S` to obtain a
+3. intersect the line `Emax-target_raffinate` with the feed-solvent line `F-S` to obtain a
    candidate `Mmin`;
 4. apply the lever rule to obtain a positive candidate `Smin`;
 5. validate the geometry, simplex, and balances independently;
@@ -371,21 +374,48 @@ an unreachable target uses a specific error message.
 
 ## Countercurrent Construction and Stage Convention
 
-With the operating solvent:
+With the operating solvent held fixed, first locate the requested
+`target_raffinate` and calculate `Smin` from that design objective. The
+ordinary geometric staircase provides an initial integer-count estimate. The
+solver then reconciles a complete cascade by shooting/fixed-point search over
+candidate terminal raffinate compositions on the raffinate branch. For each
+integer stage count it rebuilds the operational construction and steps exactly
+that many complete stages. A candidate is self-consistent when the final
+raffinate returned by that cascade matches its candidate terminal composition
+within root tolerance.
+
+The shooting search adaptively brackets/refines roots and has a global budget
+of at most 64 candidate cascade evaluations. It selects the first
+self-consistent integer cascade whose achieved raffinate reaches or passes
+the requested target, and validates that the penultimate stage has not
+already reached the objective. If no such cascade is found within the bounded
+search, or the budget is exhausted, the solver returns a controlled
+no-solution error. It never clamps a composition to the target and never
+reports a fractional stage.
+
+For the selected operating construction:
 
 1. calculate the operating mixing point `M` on `F-S`;
-2. intersect `M-R_N` with the extract branch to obtain `E1`;
-3. intersect the lines `S-R_N` and `F-E1` to obtain the fixed operating point
+2. intersect `M-achieved_raffinate` with the extract branch to obtain `E1`;
+3. intersect the lines `S-achieved_raffinate` and `F-E1` to obtain the fixed operating point
    `P`;
 4. find `R1` from the equilibrium tie-line through `E1`;
-5. intersect `R1-P` with the extract branch to obtain `E2`;
-6. repeat equilibrium and operating-point steps until the raffinate solute
-   composition reaches or passes the target.
+5. intersect the infinite line `R1-P` with the extract branch to obtain `E2`;
+6. continue complete equilibrium and operating constructions for the fixed
+   candidate count used by the shooting solve.
 
-The stage count is an integer. The final stage is the first complete
-equilibrium stage that reaches or passes the `R_N` objective. The solver does
-not clamp its composition to the target and does not report a fractional
-stage.
+`R_i-P` is an infinite construction line. Accept its unique physical
+intersection with the extract branch without requiring the line parameter to
+be at least 1; the physical intersection may lie between `R_i` and external
+`P`. Multiple materially distinct physical intersections are ambiguous and
+produce a controlled error.
+
+The stage count is an integer. `target_raffinate` is the requested design
+objective and continues to define `Smin`. `achieved_raffinate` is the actual
+raffinate composition from the last complete, balance-reconciled stage. The
+accepted cascade reaches or passes the objective, while its penultimate
+raffinate has not already reached it. No target clamping or fractional stage
+is allowed.
 
 Each immutable stage record contains:
 
@@ -426,9 +456,15 @@ The solver stops with a controlled error on:
 `SingleStageResult` stores all inputs, `M`, `E`, `R`, phase flows, provenance,
 residuals, warnings, and chart projection inputs.
 
-`HunterNashResult` stores all inputs, target `R_N`, audited `Smin` candidates,
-controlling `Smin`, operating `S`, `M`, `E1`, `P`, stage records, stage count,
-stream flows, residuals, warnings, and chart projection inputs.
+`HunterNashResult` stores all inputs, requested `target_raffinate`, audited
+`Smin` candidates, controlling `Smin`, operating `S`, operational `M`, `E1`,
+`P`, stage records, stage count, stream flows, residuals, warnings, and chart
+projection inputs. It exposes the derived property
+`achieved_raffinate = stages[-1].raffinate`; this value is not duplicated
+stored state. The target remains the Smin construction endpoint. The
+operational construction uses the achieved terminal raffinate. When target
+and achieved compositions are exactly equal, presentation may show one
+`R_N` label.
 
 Results are immutable and reusable. UI, procedure, diagram, and PDF never
 re-run a solver.
@@ -497,7 +533,9 @@ Single-stage summary emphasizes `M`, extract flow, raffinate flow, and their
 compositions. Its table contains stream composition, flow, and balance audit.
 
 Hunter-Nash summary emphasizes `Smin`, operating `S`, integer stage count,
-`M`, `E1`, and `P`. Its table contains every stage record and stream flow.
+`M`, `E1`, and `P`, and distinguishes requested target from achieved final
+raffinate. Its table contains every stage record and stream flow. If target
+and achieved compositions are exactly equal, they may share one `R_N` label.
 
 ### Diagram visibility
 
@@ -563,7 +601,9 @@ The single-stage diagram can show:
 The Hunter-Nash diagram can show:
 
 - all common equilibrium layers;
-- `F`, `S`, `M`, `R_N`, `E1`, and `P`;
+- `F`, `S`, `M`, target and achieved raffinate points, `E1`, and `P`;
+- target-based minimum-solvent construction and achieved-raffinate-based
+  operating constructions;
 - applicable minimum-solvent construction in the academic PDF;
 - every `E_i ↔ R_i` equilibrium segment;
 - every `R_i-P-E_(i+1)` operating construction;
@@ -596,10 +636,12 @@ Single-stage sections explain:
 
 Hunter-Nash sections explain:
 
-1. location of `R_N`;
+1. location of the requested `target_raffinate` and the distinct
+   `achieved_raffinate` from the last complete stage;
 2. every physical `Smin` candidate and the controlling bound;
 3. operating solvent mode and value;
-4. `M`, `E1`, and fixed operating point `P`;
+4. target-based `Smin` geometry and achieved-raffinate-based operational
+   `M`, `E1`, and fixed operating point `P`;
 5. every complete stage and tie-line provenance;
 6. countercurrent stream-flow balances;
 7. integer stopping convention and residuals.
@@ -616,6 +658,9 @@ switches. It includes:
 - explicit/estimated plait-point identification;
 - inputs of the active mode;
 - principal results and warnings;
+- distinct Hunter-Nash target and achieved-raffinate values (or a single
+  `R_N` when exactly equal), with objective-based Smin geometry and
+  achieved-raffinate-based operational geometry;
 - stream/stage tables as applicable;
 - full procedure;
 - a high-resolution ternary diagram with the relevant academic construction.
@@ -658,6 +703,8 @@ Expected errors are specific and user-facing:
 - operating `S <= Smin`;
 - failed intersection or material balance;
 - stalled/cyclic Hunter-Nash stepping;
+- shooting search with no self-consistent cascade or exhausted global
+  candidate budget;
 - maximum-stage safeguard;
 - chart rendering failure;
 - PDF generation/share failure.
@@ -699,7 +746,9 @@ Expected errors do not show tracebacks and do not enable stale exports.
 - configurable non-pure solvent composition;
 - point outside the two-phase region;
 - ambiguous or extrapolated equilibrium line;
-- academic part-2 example within an appropriate graphical-data tolerance.
+- academic part-2 example with `INTERPOLATED` tie-line provenance; record the
+  published graphical reading/extrapolation discrepancy rather than
+  requiring extrapolated provenance.
 
 ### Hunter-Nash solver
 
@@ -711,14 +760,27 @@ Expected errors do not show tracebacks and do not enable stale exports.
 - multiple below, equal to, and above one;
 - `M`, `E1`, and `P` geometry;
 - equilibrium and operating-point stepping;
-- full final stage reaches or crosses the target;
+- target defines `Smin`, while the full-stage achieved raffinate is distinct
+  where required;
+- adaptive shooting/fixed-point reconciliation for integer counts with fixed
+  `F` and operating `S`;
+- first self-consistent cascade reaches/passes target and its penultimate
+  stage has not already done so;
+- global 64-candidate shooting budget, controlled termination, and no-solution
+  behavior;
+- unique physical extract-branch intersection on the infinite `R_i-P` line
+  without a `parameter >= 1` restriction; distinct multiple intersections are
+  rejected as ambiguous;
 - no fractional stage or target clamping;
 - stage-flow reconstruction and every component balance;
 - extrapolated-stage provenance;
 - stall, cycle, and maximum-stage errors;
-- academic part-3 example near `Smin ≈ 233 kg/h`, operating solvent
-  `≈ 350 kg/h`, and approximately five stages without forcing graphical
-  approximations as exact universal values.
+- exact paired-endpoint PCHIP Part 3 regression: `Smin ≈ 462.008086 kg/h`,
+  `S ≈ 693.012130 kg/h`, 4 complete stages, target solute fraction `0.10`,
+  and achieved raffinate solute fraction `≈ 0.083883819`;
+- preserve the material's graphical readings near `Smin ≈ 233 kg/h`,
+  `S ≈ 350 kg/h`, and 5 stages as an audited discrepancy, never as normative
+  solver expectations.
 
 ### Presentation and performance
 

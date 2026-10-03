@@ -133,3 +133,16 @@
   reuses current chart data without recalculation.
 - Phase 4 regression verification uses `uv run pytest -q`, Python compileall,
   `uv lock --check`, and a web smoke run on the Flet development entry point.
+- Phase 5 ternary component roles are configurable and map the user's chosen
+  solute, extraction solvent, and carrier consistently; compositions are
+  normalized internally to fractions.
+- Single-stage extraction and countercurrent Hunter-Nash consume the same
+  paired experimental equilibrium model. PCHIP is used within measured data;
+  controlled endpoint continuation retains interpolation/extrapolation
+  provenance for calculated tie-lines.
+- Hunter-Nash reports the requested raffinate as the design objective and the
+  last complete integer stage as the achieved raffinate. Reconstructed phase
+  flows reconcile each stage and the overall column balances.
+- Changes to shared ternary inputs invalidate results from both modes. Plotting
+  dependencies load on demand for Android, and PDF export contains only the
+  currently active valid mode. Phase 5 does not include Excel export.
