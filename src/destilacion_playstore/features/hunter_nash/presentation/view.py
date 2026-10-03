@@ -35,6 +35,15 @@ from destilacion_playstore.features.hunter_nash.presentation.state import (
 )
 
 
+def _section_controls(controls: list[ft.Control]) -> list[ft.Control]:
+    return [
+        ft.Container(
+            padding=ft.Padding(0, 12, 0, 20),
+            content=ft.Column(controls=controls, spacing=14),
+        )
+    ]
+
+
 class HunterNashView:
     """Own the editable capture, prepared model, and mode-specific session UI."""
 
@@ -77,25 +86,25 @@ class HunterNashView:
         ]
         self.tie_line_editor = ft.ExpansionTile(
             title="Datos experimentales",
-            controls=[],
+            controls=_section_controls([]),
             expanded=True,
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
             maintain_state=True,
         )
         self.composition_editor = CompositionEditor(on_change=self._shared_changed)
-        self.tie_line_editor.controls = [self.composition_editor.control]
+        self.tie_line_editor.controls = _section_controls([self.composition_editor.control])
         self.plait_point = ft.TextField(label="Punto de pliegue explícito (A %, B %)", value="", on_change=lambda _: self._shared_changed())
         self.common_editor = ft.ExpansionTile(
             title="01 · Sistema ternario y equilibrio",
             expanded=True,
             maintain_state=True,
-            controls=[
-                ft.Row(self.name_fields, spacing=8),
-                ft.Row(self.role_dropdowns, spacing=8),
+            controls=_section_controls([
+                ft.Row(self.name_fields, spacing=12),
+                ft.Row(self.role_dropdowns, spacing=12),
                 self.plait_point,
                 self.tie_line_editor,
-            ],
+            ]),
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
         )
@@ -106,11 +115,11 @@ class HunterNashView:
         self._feed_controls = [
             self.feed_flow,
             ft.Text("F: % A / % B / % C", size=12, color=GRAPHITE),
-            ft.Row([self.feed_a, self.feed_b, self.feed_c], spacing=6),
+            ft.Row([self.feed_a, self.feed_b, self.feed_c], spacing=12),
         ]
         self._solvent_composition_controls = [
             ft.Text("S: % A / % B / % C", size=12, color=GRAPHITE),
-            ft.Row([self.solvent_a, self.solvent_b, self.solvent_c], spacing=6),
+            ft.Row([self.solvent_a, self.solvent_b, self.solvent_c], spacing=12),
         ]
         self._single_stage_controls = [
             *self._feed_controls,
@@ -121,7 +130,7 @@ class HunterNashView:
             title="02 · Una etapa",
             expanded=True,
             maintain_state=True,
-            controls=self._single_stage_controls,
+            controls=_section_controls(self._single_stage_controls),
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
         )
@@ -137,7 +146,7 @@ class HunterNashView:
             title="03 · Hunter–Nash",
             expanded=False,
             maintain_state=True,
-            controls=[self.target_solute, self.solvent_mode, self.solvent_value],
+            controls=_section_controls([self.target_solute, self.solvent_mode, self.solvent_value]),
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
         )
@@ -152,7 +161,7 @@ class HunterNashView:
         self.status = ft.Text(color=GRAPHITE, size=12)
         self.result_summary = ft.Column(spacing=4)
         self.result_table = ft.Column(spacing=4)
-        self.procedure = ft.ExpansionTile(title="Ver procedimiento", controls=[], maintain_state=True)
+        self.procedure = ft.ExpansionTile(title="Ver procedimiento", controls=_section_controls([]), maintain_state=True)
         self.diagram_switches = {
             "show_grid": ft.Switch(label="Cuadrícula", value=False, on_change=lambda e: self._option_changed(show_grid=e.control.value)),
             "show_experimental_points": ft.Switch(label="Puntos experimentales", value=False, on_change=lambda e: self._option_changed(show_experimental_points=e.control.value)),
@@ -163,10 +172,10 @@ class HunterNashView:
         self.diagram_switches["show_hunter_nash"].disabled = True
         self.diagram_options = ft.ExpansionTile(
             title="Opciones del diagrama",
-            controls=[
+            controls=_section_controls([
                 ft.Text("Curva binodal · siempre visible", size=12, color=PROCESS_BLUE),
-                ft.Column(list(self.diagram_switches.values()), spacing=0),
-            ],
+                ft.Column(list(self.diagram_switches.values()), spacing=8),
+            ]),
             maintain_state=True,
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
@@ -180,7 +189,7 @@ class HunterNashView:
             expand=True,
             content=ft.Column(
                 scroll=ft.ScrollMode.AUTO,
-                spacing=10,
+                spacing=12,
                 controls=[
                     ft.Container(
                         bgcolor=MIDNIGHT_COLUMN,
@@ -196,8 +205,8 @@ class HunterNashView:
                     self.common_editor,
                     self.single_stage_section,
                     self.hunter_nash_section,
-                    ft.Row(self.mode_buttons, spacing=8),
-                    ft.Row([self.calculate_button, *self.export_buttons, self.save_pdf_button], spacing=8),
+                    ft.Row(self.mode_buttons, spacing=12),
+                    ft.Row([self.calculate_button, *self.export_buttons, self.save_pdf_button], spacing=12),
                     self.status,
                     self.result_summary,
                     self.result_table,
@@ -322,17 +331,17 @@ class HunterNashView:
         self.single_stage_section.expanded = target is ExtractionMode.SINGLE_STAGE
         self.hunter_nash_section.expanded = target is ExtractionMode.HUNTER_NASH
         if target is ExtractionMode.HUNTER_NASH:
-            self.single_stage_section.controls = [ft.Text("Entradas activas en Hunter–Nash.", size=12, color=GRAPHITE)]
-            self.hunter_nash_section.controls = [
+            self.single_stage_section.controls = _section_controls([ft.Text("Entradas activas en Hunter–Nash.", size=12, color=GRAPHITE)])
+            self.hunter_nash_section.controls = _section_controls([
                 *self._feed_controls,
                 *self._solvent_composition_controls,
                 self.target_solute,
                 self.solvent_mode,
                 self.solvent_value,
-            ]
+            ])
         else:
-            self.single_stage_section.controls = self._single_stage_controls
-            self.hunter_nash_section.controls = [self.target_solute, self.solvent_mode, self.solvent_value]
+            self.single_stage_section.controls = _section_controls(self._single_stage_controls)
+            self.hunter_nash_section.controls = _section_controls([self.target_solute, self.solvent_mode, self.solvent_value])
         self.mode_buttons[0].style = ft.ButtonStyle(
             bgcolor=PROCESS_BLUE if target is ExtractionMode.SINGLE_STAGE else LAB_PAPER,
             color="white" if target is ExtractionMode.SINGLE_STAGE else GRAPHITE,
@@ -350,7 +359,7 @@ class HunterNashView:
     def _clear_results(self) -> None:
         self.result_summary.controls = []
         self.result_table.controls = []
-        self.procedure.controls = []
+        self.procedure.controls = _section_controls([])
         self.state.set_diagram_options(self.state.diagram_options)
         self._sync_export_controls()
 
@@ -500,11 +509,11 @@ class HunterNashView:
             table_content = [ft.DataTable(columns=columns, rows=rows, column_spacing=14, data_row_min_height=34)]
         self.result_table.controls = [ft.ExpansionTile(
             title="Tabla de resultados",
-            controls=[ft.Row(scroll=ft.ScrollMode.AUTO, controls=[ft.Column(table_content, spacing=8)])],
+            controls=_section_controls([ft.Row(scroll=ft.ScrollMode.AUTO, controls=[ft.Column(table_content, spacing=8)])]),
             maintain_state=True,
             bgcolor=LAB_PAPER,
         )]
-        self.procedure.controls = [ft.Markdown(build_procedure(result), selectable=True)]
+        self.procedure.controls = _section_controls([ft.Markdown(build_procedure(result), selectable=True)])
         self._sync_export_controls()
 
     def _sync_export_controls(self) -> None:

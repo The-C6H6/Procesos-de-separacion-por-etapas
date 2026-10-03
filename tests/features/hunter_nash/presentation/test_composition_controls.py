@@ -19,6 +19,19 @@ def test_editor_starts_with_three_explicit_expandable_tie_line_cards() -> None:
     assert all(isinstance(card.control, ft.ExpansionTile) for card in editor.cards)
 
 
+def test_tie_line_card_content_uses_spaced_padded_column() -> None:
+    editor = CompositionEditor()
+    card = editor.cards[0].control
+
+    wrapper = card.controls[0]
+    assert isinstance(wrapper, ft.Container)
+    assert wrapper.padding == ft.Padding(0, 12, 0, 20)
+    assert isinstance(wrapper.content, ft.Column)
+    assert wrapper.content.spacing == 14
+    assert wrapper.content.controls[1].spacing == 12
+    assert wrapper.content.controls[4].spacing == 12
+
+
 def test_composition_change_updates_complement_and_capture_skips_invalid_rows() -> None:
     editor = CompositionEditor()
     row = editor.rows[0]

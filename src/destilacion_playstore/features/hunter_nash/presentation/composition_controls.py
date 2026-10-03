@@ -35,15 +35,21 @@ class TieLineCard:
         self.control = ft.ExpansionTile(
             title=self.title,
             expanded=expanded,
-            controls=[
-                row.extract_label,
-                ft.Row([row.extract_a, row.extract_b, row.extract_c], spacing=6),
-                row.extract_error,
-                row.raffinate_label,
-                ft.Row([row.raffinate_a, row.raffinate_b, row.raffinate_c], spacing=6),
-                row.raffinate_error,
-                self.delete_button,
-            ],
+            controls=[ft.Container(
+                padding=ft.Padding(0, 12, 0, 20),
+                content=ft.Column(
+                    controls=[
+                        row.extract_label,
+                        ft.Row([row.extract_a, row.extract_b, row.extract_c], spacing=12),
+                        row.extract_error,
+                        row.raffinate_label,
+                        ft.Row([row.raffinate_a, row.raffinate_b, row.raffinate_c], spacing=12),
+                        row.raffinate_error,
+                        self.delete_button,
+                    ],
+                    spacing=14,
+                ),
+            )],
             bgcolor=LAB_PAPER,
             collapsed_bgcolor=LAB_PAPER,
             maintain_state=True,

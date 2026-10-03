@@ -163,6 +163,27 @@ def test_view_layout_contains_explicit_role_controls_and_no_database_dependency(
     assert view.control.content.scroll == ft.ScrollMode.AUTO
 
 
+def test_input_sections_wrap_content_with_consistent_spacing_and_padding() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+
+    for section in (view.common_editor, view.single_stage_section, view.hunter_nash_section):
+        wrapper = section.controls[0]
+        assert isinstance(wrapper, ft.Container)
+        assert wrapper.padding == ft.Padding(0, 12, 0, 20)
+        assert isinstance(wrapper.content, ft.Column)
+        assert wrapper.content.spacing == 14
+
+    assert view.name_fields[0] in view.common_editor.controls[0].content.controls[0].controls
+    assert view.common_editor.controls[0].content.controls[0].spacing == 12
+    assert view.common_editor.controls[0].content.controls[1].spacing == 12
+    assert view.single_stage_section.controls[0].content.controls[2].spacing == 12
+    assert view.control.content.spacing == 12
+    assert view.control.content.controls[4].spacing == 12
+    assert view.control.content.controls[5].spacing == 12
+    switches = view.diagram_options.controls[0].content.controls[1]
+    assert switches.spacing == 8
+
+
 def test_mode_switch_restores_independent_input_values_and_common_change_stales_both(monkeypatch) -> None:
     monkeypatch.setattr("destilacion_playstore.features.hunter_nash.presentation.view.build_procedure", lambda _: "# procedimiento")
     view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
@@ -333,14 +354,14 @@ def test_single_stage_result_renders_summary_responsive_table_and_procedure(smoo
 
     assert "Mezcla M" in view.result_summary.controls[1].value
     result_table = view.result_table.controls[0]
-    assert isinstance(result_table.controls[0], ft.Row)
-    tables = result_table.controls[0].controls[0].controls
+    assert isinstance(result_table.controls[0].content.controls[0], ft.Row)
+    tables = result_table.controls[0].content.controls[0].controls[0].controls
     stream_table, audit_table = tables[0], tables[2]
     assert len(stream_table.rows) == 5
     assert [column.label.value for column in stream_table.columns] == ["Corriente", "Flujo kg/h", "A", "B", "C"]
     assert audit_table.columns[1].label.value == "Residuo kg/h"
     assert len(audit_table.rows) == 4
-    assert isinstance(view.procedure.controls[0], ft.Markdown)
+    assert isinstance(view.procedure.controls[0].content.controls[0], ft.Markdown)
 
 
 def _hunter_nash_result(system):
@@ -396,7 +417,7 @@ def test_hunter_nash_render_shows_e1_p_and_stored_stage_flow_origin_and_residual
     assert "R_N alcanzado" in summary
     assert view._format_composition(result.achieved_raffinate) in summary
     assert view._format_composition(result.target_raffinate) in summary
-    table = view.result_table.controls[0].controls[0].controls[0].controls[0]
+    table = view.result_table.controls[0].controls[0].content.controls[0].controls[0].controls[0]
     labels = [column.label.value for column in table.columns]
     assert labels == [
         "Etapa", "E A", "E B", "E C", "R A", "R B", "R C", "E kg/h", "R kg/h",
