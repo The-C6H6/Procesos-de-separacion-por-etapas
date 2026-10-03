@@ -5,6 +5,8 @@ from __future__ import annotations
 from io import BytesIO
 from math import sqrt
 
+from destilacion_playstore.features.hunter_nash.domain.geometry import ternary_to_cartesian
+
 from .chart_data import ChartCoordinate, ChartLine, TernaryChartData
 from .state import DiagramOptions
 
@@ -18,7 +20,8 @@ def _project(coordinate: ChartCoordinate) -> tuple[float, float]:
     if isinstance(coordinate, CartesianPoint):
         return coordinate.x, coordinate.y
     if isinstance(coordinate, TernaryComposition):
-        return coordinate.b + coordinate.c / 2, coordinate.c * sqrt(3) / 2
+        point = ternary_to_cartesian(coordinate)
+        return point.x, point.y
     raise TypeError("Unsupported ternary chart coordinate")
 
 
@@ -90,9 +93,9 @@ def render_ternary_chart(
 
         height = sqrt(3) / 2
         for x, y, label, alignment, vertical in (
-            (0.0, 0.0, f"A · {data.component_names.a}", "right", "top"),
-            (1.0, 0.0, f"B · {data.component_names.b}", "left", "top"),
-            (0.5, height, f"C · {data.component_names.c}", "center", "bottom"),
+            (0.5, height, f"A · {data.component_names.a}", "center", "bottom"),
+            (0.0, 0.0, f"B · {data.component_names.b}", "right", "top"),
+            (1.0, 0.0, f"C · {data.component_names.c}", "left", "top"),
         ):
             axis.text(x, y, label, ha=alignment, va=vertical, fontsize=8.5, color="#263238")
 

@@ -1,5 +1,6 @@
 import os
 import runpy
+import struct
 import subprocess
 import sys
 from dataclasses import replace
@@ -13,6 +14,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     TernaryComposition,
     TieLineOrigin,
 )
+from destilacion_playstore.features.hunter_nash.domain.geometry import ternary_to_cartesian
 from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
     ChartLine,
     ChartPoint,
@@ -21,6 +23,7 @@ from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
     build_single_stage_chart_data,
 )
 from destilacion_playstore.features.hunter_nash.presentation.chart_renderer import (
+    _project,
     render_ternary_chart,
 )
 from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
@@ -107,6 +110,7 @@ def test_render_returns_png_with_original_vertex_labels_and_always_draws_binodal
     image, figure = capture_render(monkeypatch, chart_data(), DiagramOptions(show_labels=False))
 
     assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", image[16:24]) == (432, 432)
     axis = figure.axes[0]
     assert {artist.get_gid() for artist in axis.lines} >= {"binodal_extract", "binodal_raffinate"}
     assert {text.get_text() for text in axis.texts} >= {
@@ -231,11 +235,26 @@ def test_hunter_nash_lines_follow_canonical_stage_path(monkeypatch):
     image, figure = capture_render(monkeypatch, chart_data(), DiagramOptions())
     assert image.startswith(b"\x89PNG")
     line = next(line for line in figure.axes[0].lines if line.get_gid() == "R_1-P")
-    assert tuple(line.get_xdata()) == pytest.approx((0.45, 0.55))
-    assert tuple(line.get_ydata()) == pytest.approx((0.7 * 3**0.5 / 2, 0.6))
+    assert tuple(line.get_xdata()) == pytest.approx((0.8, 0.55))
+    assert tuple(line.get_ydata()) == pytest.approx((0.2 * 3**0.5 / 2, 0.6))
     next_line = next(line for line in figure.axes[0].lines if line.get_gid() == "P-E_2")
-    assert tuple(next_line.get_xdata()) == pytest.approx((0.55, 0.65))
-    assert tuple(next_line.get_ydata()) == pytest.approx((0.6, 0.1 * 3**0.5 / 2))
+    assert tuple(next_line.get_xdata()) == pytest.approx((0.55, 0.25))
+    assert tuple(next_line.get_ydata()) == pytest.approx((0.6, 0.3 * 3**0.5 / 2))
+
+
+def test_renderer_projects_compositions_in_the_domain_cartesian_basis():
+    height = 3**0.5 / 2
+    cases = (
+        (TernaryComposition(1, 0, 0), (0.5, height)),
+        (TernaryComposition(0, 1, 0), (0.0, 0.0)),
+        (TernaryComposition(0, 0, 1), (1.0, 0.0)),
+        (TernaryComposition(0.2, 0.3, 0.5), (0.6, 0.2 * height)),
+    )
+
+    for composition, expected in cases:
+        domain_point = ternary_to_cartesian(composition)
+        assert _project(composition) == pytest.approx((domain_point.x, domain_point.y))
+        assert _project(composition) == pytest.approx(expected)
 
 
 def test_figure_is_closed_after_success_and_failure(monkeypatch):
