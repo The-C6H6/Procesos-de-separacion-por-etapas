@@ -238,16 +238,17 @@ def test_stepping_selects_forward_intersection_and_stops_after_integer_crossing(
         ResolvedTieLine(e2, TernaryComposition(0.15, 0.2, 0.65), TieLineOrigin.EXTRAPOLATED, parameter=1.1),
     ]
     monkeypatch.setattr(model, "tie_line_through", lambda *args: ties.pop(0))
-    farther = TernaryComposition(0.15, 0.2, 0.65)
     intersections = [
-        BranchIntersection(BinodalBranch.EXTRACT, farther, 0.0, 0.9, TieLineOrigin.EXPERIMENTAL),
         BranchIntersection(BinodalBranch.EXTRACT, e2, 0.0, 0.8, TieLineOrigin.EXTRAPOLATED),
     ]
     monkeypatch.setattr(model, "branch_intersections", lambda *args, **kwargs: tuple(intersections))
 
     r1_xy = ternary_to_cartesian(ties[0].raffinate)
     e2_xy = ternary_to_cartesian(e2)
-    operating = CartesianPoint((r1_xy.x + e2_xy.x) / 2, (r1_xy.y + e2_xy.y) / 2)
+    operating = CartesianPoint(
+        r1_xy.x + 2.0 * (e2_xy.x - r1_xy.x),
+        r1_xy.y + 2.0 * (e2_xy.y - r1_xy.y),
+    )
     stages = module._step_stages(model, inputs.feed, e1, target, operating)
 
     assert len(stages) == 2
@@ -259,7 +260,7 @@ def test_stepping_selects_forward_intersection_and_stops_after_integer_crossing(
     assert stages[0].is_final is False
     assert stages[0].operating_point == operating
     assert stages[0].next_extract == e2
-    assert stages[0].operating_line_parameter == pytest.approx(2.0)
+    assert stages[0].operating_line_parameter == pytest.approx(0.5)
     assert stages[0].geometric_residual == pytest.approx(0.0)
     assert stages[0].equilibrium_residual == pytest.approx(0.0)
     assert stages[1].tie_line_origin is TieLineOrigin.EXTRAPOLATED
@@ -394,6 +395,214 @@ def test_flow_reconstruction_hand_calculated_two_stage_case():
     assert solved[1].raffinate_flow_kg_h == pytest.approx(100.0)
     assert all(max(map(abs, stage.residuals_kg_h)) < 1e-7 for stage in solved)
     assert all(abs(stage.global_balance_residual_kg_h) < 1e-7 for stage in solved)
+
+
+def test_part3_integer_cascade_is_reconciled_before_flow_reconstruction(part3_academic_inputs, monkeypatch):
+    from destilacion_playstore.features.hunter_nash.domain import hunter_nash as solver
+    from destilacion_playstore.features.hunter_nash.application.calculate_hunter_nash import CalculateHunterNash
+    from destilacion_playstore.features.hunter_nash.application.prepare_equilibrium import PrepareTernaryEquilibrium
+
+    model = PrepareTernaryEquilibrium().execute(part3_academic_inputs)
+    inputs = HunterNashInputs(
+        1000.0,
+        TernaryComposition(0.45, 0.0, 0.55),
+        SolventMode.MINIMUM_MULTIPLE,
+        1.5,
+        TernaryComposition(0.0, 1.0, 0.0),
+        0.10,
+    )
+    original_build = solver._build_initial_construction
+    build_calls = 0
+
+    def counted_build(*args, **kwargs):
+        nonlocal build_calls
+        build_calls += 1
+        return original_build(*args, **kwargs)
+
+    monkeypatch.setattr(solver, "_build_initial_construction", counted_build)
+    result = CalculateHunterNash().execute(model, inputs)
+
+    assert result.target_raffinate.a == pytest.approx(0.10)
+    assert result.achieved_raffinate == result.stages[-1].raffinate
+    assert result.achieved_raffinate != result.target_raffinate
+    assert result.minimum_solvent.controlling_kg_h == pytest.approx(462.008086, abs=1e-5)
+    assert result.operating_solvent_kg_h == pytest.approx(
+        1.5 * result.minimum_solvent.controlling_kg_h, abs=1e-8
+    )
+    assert result.stage_count == 4
+    assert build_calls <= 65
+    assert result.stages[-1].raffinate.a < result.target_raffinate.a
+    assert result.stages[-2].raffinate.a > result.target_raffinate.a
+    assert result.first_extract == result.stages[0].extract
+    assert result.operating_point == result.stages[0].operating_point
+    tolerance = 1e-7
+    for stage in result.stages:
+        assert max(map(abs, stage.residuals_kg_h)) < tolerance
+        assert abs(stage.global_balance_residual_kg_h) < tolerance
+    assert abs(result.overall_global_balance_residual_kg_h) < tolerance
+    assert max(map(abs, result.overall_component_balance_residuals_kg_h)) < tolerance
+    with pytest.raises(ValueError, match="at least one stage"):
+        replace(result, stages=())
+
+
+@pytest.mark.parametrize(
+    "function, expected",
+    [
+        (lambda x: (x - 0.17321) ** 2, (0.17321,)),
+        (lambda x: (x - 0.123) * (x - 0.127), (0.123, 0.127)),
+    ],
+    ids=("tangent-root", "two-roots-in-one-initial-bracket"),
+)
+def test_shooting_root_discovery_finds_tangencies_and_close_roots(function, expected):
+    from destilacion_playstore.features.hunter_nash.domain.hunter_nash import (
+        _bracketed_shooting_roots,
+    )
+
+    roots, evaluations = _bracketed_shooting_roots(function, 0.0, 1.0)
+
+    assert roots == pytest.approx(expected, abs=1e-7)
+    assert evaluations <= 256
+
+
+def test_shooting_root_discovery_returns_empty_for_rootless_function():
+    from destilacion_playstore.features.hunter_nash.domain.hunter_nash import (
+        _bracketed_shooting_roots,
+    )
+
+    roots, evaluations = _bracketed_shooting_roots(lambda value: value * value + 1.0, 0.0, 1.0)
+
+    assert roots == ()
+    assert evaluations <= 256
+
+
+def test_invalid_initial_reconciliation_does_not_fall_back_when_lower_count_has_no_solution(
+    solver_case, monkeypatch
+):
+    module, model, inputs, target = solver_case
+    initial = module._InitialConstruction(
+        object(), 250.0, TernaryComposition(0.3, 0.3, 0.4),
+        TernaryComposition(0.2, 0.3, 0.5), CartesianPoint(0.5, 0.0),
+    )
+    overstepped = TernaryComposition(0.05, 0.2, 0.75)
+    crossed_penultimate = TernaryComposition(0.08, 0.2, 0.72)
+    initial_stages = (
+        HunterNashStage(1, initial.first_extract, crossed_penultimate, TieLineOrigin.EXPERIMENTAL, 0.2,
+                        equilibrium_residual=0.0, is_final=False, next_extract=initial.first_extract,
+                        operating_point=initial.operating_point, operating_line_parameter=0.5,
+                        geometric_residual=0.0),
+        HunterNashStage(2, initial.first_extract, overstepped, TieLineOrigin.EXPERIMENTAL, 0.3,
+                        equilibrium_residual=0.0, is_final=True),
+    )
+    monkeypatch.setattr(module, "locate_target_raffinate", lambda *args: target)
+    monkeypatch.setattr(module, "_build_initial_construction", lambda *args: initial)
+    monkeypatch.setattr(model, "composition_at_role_fraction", lambda branch, role, fraction: overstepped)
+    calls = []
+
+    def cascade(model, feed, extract, candidate, operating, fixed_stage_count=None):
+        calls.append(fixed_stage_count)
+        if fixed_stage_count is None:
+            return initial_stages
+        if fixed_stage_count == 2:
+            return initial_stages
+        return ()
+
+    monkeypatch.setattr(module, "_step_stages", cascade)
+    root_calls = []
+
+    def roots(residual, lower, upper):
+        root_calls.append(None)
+        return ((0.05,), 1) if len(root_calls) == 1 else ((), 1)
+
+    monkeypatch.setattr(module, "_bracketed_shooting_roots", roots)
+    with pytest.raises(UnreachableRaffinateTargetError, match="no lower integer-stage solution"):
+        module.solve_hunter_nash(model, inputs)
+    assert calls == [None, 2]
+
+
+def test_shooting_global_evaluation_budget_is_controlled(solver_case, monkeypatch):
+    module, model, inputs, target = solver_case
+    initial = module._InitialConstruction(
+        object(), 250.0, TernaryComposition(0.3, 0.3, 0.4),
+        TernaryComposition(0.2, 0.3, 0.5), CartesianPoint(0.5, 0.0),
+    )
+    stage = HunterNashStage(
+        1, initial.first_extract, TernaryComposition(0.05, 0.2, 0.75),
+        TieLineOrigin.EXPERIMENTAL, 0.3, equilibrium_residual=0.0, is_final=True,
+    )
+    monkeypatch.setattr(module, "locate_target_raffinate", lambda *args: target)
+    monkeypatch.setattr(module, "_build_initial_construction", lambda *args: initial)
+    monkeypatch.setattr(module, "_step_stages", lambda *args: (stage,))
+    monkeypatch.setattr(model, "composition_at_role_fraction", lambda branch, role, fraction: target)
+    monkeypatch.setattr(module, "_SHOOTING_MAX_TOTAL_EVALUATIONS", 0, raising=False)
+
+    with pytest.raises(UnreachableRaffinateTargetError, match="global shooting evaluation budget"):
+        module.solve_hunter_nash(model, inputs)
+
+
+def test_shooting_reports_no_physical_integer_cascade(solver_case, monkeypatch):
+    module, model, inputs, target = solver_case
+    initial = module._InitialConstruction(
+        object(), 250.0, TernaryComposition(0.3, 0.3, 0.4),
+        TernaryComposition(0.2, 0.3, 0.5), CartesianPoint(0.5, 0.0),
+    )
+    stage = HunterNashStage(
+        1, initial.first_extract, TernaryComposition(0.05, 0.2, 0.75),
+        TieLineOrigin.EXPERIMENTAL, 0.3, equilibrium_residual=0.0, is_final=True,
+    )
+    monkeypatch.setattr(module, "locate_target_raffinate", lambda *args: target)
+    monkeypatch.setattr(module, "_build_initial_construction", lambda *args: initial)
+    monkeypatch.setattr(module, "_step_stages", lambda *args: (stage,))
+    monkeypatch.setattr(module, "_bracketed_shooting_roots", lambda *args: ((), 0))
+    monkeypatch.setattr(module, "MAX_HUNTER_NASH_STAGES", 1)
+
+    with pytest.raises(UnreachableRaffinateTargetError, match="No physical self-consistent integer-stage cascade"):
+        module.solve_hunter_nash(model, inputs)
+
+
+def test_stepping_rejects_materially_distinct_extract_intersections(solver_case, monkeypatch):
+    module, model, inputs, target = solver_case
+    extract = TernaryComposition(0.6, 0.2, 0.2)
+    tie = ResolvedTieLine(extract, TernaryComposition(0.35, 0.2, 0.45), TieLineOrigin.EXPERIMENTAL, parameter=0.5)
+    monkeypatch.setattr(model, "tie_line_through", lambda *args: tie)
+    one = TernaryComposition(0.3, 0.2, 0.5)
+    two = TernaryComposition(0.25, 0.2, 0.55)
+    monkeypatch.setattr(
+        model,
+        "branch_intersections",
+        lambda *args, **kwargs: (
+            BranchIntersection(BinodalBranch.EXTRACT, one, 0.0, 0.2, TieLineOrigin.EXPERIMENTAL),
+            BranchIntersection(BinodalBranch.EXTRACT, two, 0.0, 0.4, TieLineOrigin.INTERPOLATED),
+        ),
+    )
+    with pytest.raises(UnreachableRaffinateTargetError, match="multiple distinct extract-branch"):
+        module._step_stages(model, inputs.feed, extract, target, CartesianPoint(0.5, 0.0))
+
+
+def test_shooting_rejects_multiple_physical_roots(solver_case, monkeypatch):
+    module, model, inputs, target = solver_case
+    initial_raffinate = TernaryComposition(0.3, 0.2, 0.5)
+    initial = module._InitialConstruction(
+        object(), 250.0, TernaryComposition(0.3, 0.3, 0.4),
+        TernaryComposition(0.2, 0.3, 0.5), CartesianPoint(0.5, 0.0),
+    )
+    monkeypatch.setattr(module, "locate_target_raffinate", lambda *args: target)
+    monkeypatch.setattr(module, "_build_initial_construction", lambda *args: initial)
+    monkeypatch.setattr(
+        model,
+        "composition_at_role_fraction",
+        lambda branch, role, fraction: TernaryComposition(fraction, 0.2, 0.8 - fraction),
+    )
+
+    def cascade(model, feed, extract, target_raffinate, operating_point, fixed_stage_count=None):
+        raffinate = initial_raffinate if fixed_stage_count is None else target_raffinate
+        return (HunterNashStage(
+            1, extract, raffinate, TieLineOrigin.EXPERIMENTAL, 0.5,
+            equilibrium_residual=0.0, is_final=True,
+        ),)
+
+    monkeypatch.setattr(module, "_step_stages", cascade)
+    with pytest.raises(UnreachableRaffinateTargetError, match="Multiple physical self-consistent cascades"):
+        module.solve_hunter_nash(model, inputs)
 
 
 def test_flow_reconstruction_validates_stage_sequence_and_next_extract_chain():
@@ -592,7 +801,7 @@ def test_public_solver_reports_missing_reconstructed_boundary_flow(solver_case, 
     stage = HunterNashStage(
         1,
         extract,
-        raffinate,
+        target,
         TieLineOrigin.EXPERIMENTAL,
         0.5,
         equilibrium_residual=0.0,

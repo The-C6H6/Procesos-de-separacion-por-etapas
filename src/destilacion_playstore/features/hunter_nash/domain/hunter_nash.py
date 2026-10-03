@@ -5,6 +5,7 @@ from math import hypot, isfinite
 from numbers import Real
 
 import numpy as np
+from scipy.optimize import brentq, minimize_scalar
 
 from destilacion_playstore.core.exceptions import (
     HunterNashStageLimitError,
@@ -40,8 +41,99 @@ from .tolerances import (
     COORDINATE_TOL,
     MAX_HUNTER_NASH_STAGES,
     PROGRESS_TOL,
+    ROOT_PARAMETER_WIDTH_TOL,
+    ROOT_RESIDUAL_TOL,
 )
 from .validation import validate_hunter_nash_inputs
+
+_SHOOTING_SEED_INTERVALS = 4
+_SHOOTING_CURVATURE_REL_TOL = 5e-2
+_SHOOTING_MAX_DEPTH = 8
+_SHOOTING_MAX_EVALUATIONS = 256
+# Across all stage counts, 64 distinct trial cascades bound work on mobile devices.
+_SHOOTING_MAX_TOTAL_EVALUATIONS = 64
+
+
+def _bracketed_shooting_roots(residual, lower: float, upper: float) -> tuple[tuple[float, ...], int]:
+    """Find signed and tangent roots by refining local extrema inside coarse brackets."""
+    cache: dict[float, float] = {}
+
+    def value(parameter: float) -> float:
+        key = float(parameter)
+        if key not in cache:
+            if len(cache) >= _SHOOTING_MAX_EVALUATIONS:
+                raise TernaryEquilibriumError("Shooting root discovery exceeded its evaluation budget")
+            result = float(residual(key))
+            cache[key] = result
+        return cache[key]
+
+    boundaries = np.linspace(lower, upper, _SHOOTING_SEED_INTERVALS + 1)
+    probes = set(map(float, boundaries))
+
+    def refine(left: float, right: float, depth: int) -> None:
+        left_value, right_value = value(left), value(right)
+        midpoint = (left + right) / 2
+        midpoint_value = value(midpoint)
+        probes.add(midpoint)
+        if depth >= _SHOOTING_MAX_DEPTH or not all(
+            map(isfinite, (left_value, midpoint_value, right_value))
+        ):
+            return
+        scale = max(abs(left_value), abs(midpoint_value), abs(right_value), ROOT_RESIDUAL_TOL)
+        curvature = abs(midpoint_value - (left_value + right_value) / 2)
+        if curvature > _SHOOTING_CURVATURE_REL_TOL * scale:
+            refine(left, midpoint, depth + 1)
+            refine(midpoint, right, depth + 1)
+
+    for left, right in zip(boundaries, boundaries[1:]):
+        refine(float(left), float(right), 0)
+
+    ordered = sorted(probes)
+    extrema: list[float] = []
+    for index in range(1, len(ordered) - 1):
+        left, center, right = ordered[index - 1:index + 2]
+        f_left, f_center, f_right = value(left), value(center), value(right)
+        if not all(map(isfinite, (f_left, f_center, f_right))):
+            continue
+        is_minimum = f_center < min(f_left, f_right)
+        is_maximum = f_center > max(f_left, f_right)
+        if not (is_minimum or is_maximum):
+            continue
+        sign = 1.0 if is_minimum else -1.0
+        optimum = minimize_scalar(
+            lambda parameter: sign * value(float(parameter)),
+            bounds=(left, right),
+            method="bounded",
+            options={"xatol": ROOT_PARAMETER_WIDTH_TOL},
+        )
+        if optimum.success and left < optimum.x < right and isfinite(value(float(optimum.x))):
+            extremum = float(optimum.x)
+            probes.add(extremum)
+            if abs(value(extremum)) <= ROOT_RESIDUAL_TOL:
+                extrema.append(extremum)
+
+    ordered = sorted(probes)
+    roots = list(extrema)
+    for point in (lower, upper):
+        if isfinite(value(point)) and abs(value(point)) <= ROOT_RESIDUAL_TOL:
+            roots.append(point)
+    for left, right in zip(ordered, ordered[1:]):
+        f_left, f_right = value(left), value(right)
+        if not isfinite(f_left) or not isfinite(f_right) or f_left * f_right >= 0.0:
+            continue
+        root = brentq(
+            value,
+            left,
+            right,
+            xtol=ROOT_PARAMETER_WIDTH_TOL,
+            rtol=4 * np.finfo(float).eps,
+        )
+        roots.append(float(root))
+    unique: list[float] = []
+    for root in sorted(roots):
+        if not unique or abs(root - unique[-1]) > ROOT_PARAMETER_WIDTH_TOL:
+            unique.append(root)
+    return tuple(unique), len(cache)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,9 +192,15 @@ def _build_initial_construction(
     model: TernaryEquilibriumModel,
     inputs: HunterNashInputs,
     target_raffinate: TernaryComposition,
+    fixed_solvent_flow_kg_h: float | None = None,
+    minimum_solvent: MinimumSolventResult | None = None,
 ) -> _InitialConstruction:
-    minimum = calculate_minimum_solvent(model, inputs, target_raffinate)
-    solvent_flow = resolve_operating_solvent(inputs, minimum)
+    minimum = minimum_solvent or calculate_minimum_solvent(model, inputs, target_raffinate)
+    solvent_flow = (
+        resolve_operating_solvent(inputs, minimum)
+        if fixed_solvent_flow_kg_h is None
+        else fixed_solvent_flow_kg_h
+    )
     total_flow = inputs.feed_flow_kg_h + solvent_flow
     mixture = TernaryComposition(*(
         (inputs.feed_flow_kg_h * feed + solvent_flow * solvent) / total_flow
@@ -153,7 +251,9 @@ def _step_stages(
     first_extract: TernaryComposition,
     target_raffinate: TernaryComposition,
     operating_point: CartesianPoint,
+    fixed_stage_count: int | None = None,
 ) -> tuple[HunterNashStage, ...]:
+    """Step to the target, or exactly ``fixed_stage_count`` complete stages for shooting."""
     target_solute = _role_fraction(model, target_raffinate)
     current_extract = first_extract
     stages: list[HunterNashStage] = []
@@ -169,7 +269,11 @@ def _step_stages(
         raffinate_fraction = _role_fraction(model, tie.raffinate)
         if raffinate_fraction >= previous_raffinate_fraction - PROGRESS_TOL:
             raise UnreachableRaffinateTargetError("Hunter-Nash raffinate stepping lost extraction progress")
-        is_final = raffinate_fraction <= target_solute + PROGRESS_TOL
+        is_final = (
+            number == fixed_stage_count
+            if fixed_stage_count is not None
+            else raffinate_fraction <= target_solute + PROGRESS_TOL
+        )
         if is_final:
             stages.append(HunterNashStage(
                 number,
@@ -198,12 +302,22 @@ def _step_stages(
         for item in candidates:
             point = ternary_to_cartesian(item.composition)
             parameter = ((point.x - raffinate_cartesian.x) * dx + (point.y - raffinate_cartesian.y) * dy) / length2
-            if parameter < 1.0 - COORDINATE_TOL:
-                continue
             valid.append((parameter, item))
         if not valid:
             raise UnreachableRaffinateTargetError("R_i-P has no physically forward extract-branch intersection")
-        _, next_intersection = min(valid, key=lambda pair: pair[0])
+        distinct = []
+        for parameter, candidate in valid:
+            if not any(
+                _composition_distance(candidate.composition, prior.composition) <= COORDINATE_TOL
+                for _, prior in distinct
+            ):
+                distinct.append((parameter, candidate))
+        if len(distinct) > 1:
+            raise UnreachableRaffinateTargetError(
+                "R_i-P has multiple distinct extract-branch intersections: "
+                f"{tuple((parameter, item.composition.as_tuple()) for parameter, item in distinct)}"
+            )
+        operating_parameter, next_intersection = distinct[0]
         next_point = ternary_to_cartesian(next_intersection.composition)
         if any(hypot(next_point.x - prior.x, next_point.y - prior.y) <= CYCLE_COORDINATE_TOL for prior in seen):
             raise UnreachableRaffinateTargetError("Hunter-Nash stepping repeated a previous extract point")
@@ -217,7 +331,7 @@ def _step_stages(
             is_final=False,
             next_extract=next_intersection.composition,
             operating_point=operating_point,
-            operating_line_parameter=min(valid, key=lambda pair: pair[0])[0],
+            operating_line_parameter=operating_parameter,
             geometric_residual=next_intersection.residual,
         ))
         seen.add(next_point)
@@ -319,6 +433,123 @@ def solve_hunter_nash(
     target = locate_target_raffinate(model, inputs)
     initial = _build_initial_construction(model, inputs, target)
     stages = _step_stages(model, inputs.feed, initial.first_extract, target, initial.operating_point)
+    final_fraction = _role_fraction(model, stages[-1].raffinate)
+    target_fraction = _role_fraction(model, target)
+    if abs(final_fraction - target_fraction) > ROOT_RESIDUAL_TOL:
+        evaluation_cache: dict[tuple[int, str], tuple[float, _InitialConstruction | None, tuple[HunterNashStage, ...] | None]] = {}
+
+        def evaluate(candidate_fraction: float, count: int):
+            key = (count, float(candidate_fraction).hex())
+            if key in evaluation_cache:
+                return evaluation_cache[key]
+            if len(evaluation_cache) >= _SHOOTING_MAX_TOTAL_EVALUATIONS:
+                raise UnreachableRaffinateTargetError(
+                    "Hunter-Nash shooting exceeded the global shooting evaluation budget"
+                )
+            try:
+                value = _evaluate_candidate(candidate_fraction, count)
+            except (TernaryEquilibriumError, TernaryGeometryError, UnreachableRaffinateTargetError):
+                value = (float("nan"), None, None)
+            evaluation_cache[key] = value
+            return value
+
+        def _evaluate_candidate(candidate_fraction: float, count: int):
+            candidate = model.composition_at_role_fraction(
+                BinodalBranch.RAFFINATE, ComponentRole.SOLUTE, candidate_fraction
+            )
+            construction = _build_initial_construction(
+                model,
+                inputs,
+                candidate,
+                initial.operating_solvent_kg_h,
+                initial.minimum_solvent,
+            )
+            cascade = _step_stages(
+                model, inputs.feed, construction.first_extract, candidate,
+                construction.operating_point, count,
+            )
+            return _role_fraction(model, cascade[-1].raffinate) - candidate_fraction, construction, cascade
+
+        initial_count = len(stages)
+        def solve_count(count: int):
+            roots, _ = _bracketed_shooting_roots(
+                lambda fraction: evaluate(fraction, count)[0],
+                0.0,
+                target_fraction,
+            )
+            viable = []
+            for root in roots:
+                residual, construction, cascade = evaluate(root, count)
+                if (
+                    construction is not None
+                    and cascade is not None
+                    and abs(residual) <= ROOT_RESIDUAL_TOL
+                    and _role_fraction(model, cascade[-1].raffinate) <= target_fraction + PROGRESS_TOL
+                ):
+                    viable.append((root, construction, cascade))
+            if viable:
+                if len(viable) > 1:
+                    raise UnreachableRaffinateTargetError(
+                        f"Multiple physical self-consistent cascades exist for {count} stages"
+                    )
+                _, candidate_initial, candidate_stages = viable[0]
+                return candidate_initial, candidate_stages
+            return None
+
+        # Always start with the geometric staircase count. Only a reconciled cascade
+        # whose penultimate raffinate crosses the target justifies searching lower counts.
+        candidate = solve_count(initial_count)
+        reconciled = None
+        if candidate is not None:
+            candidate_initial, candidate_stages = candidate
+            penultimate_crosses = (
+                initial_count > 1
+                and _role_fraction(model, candidate_stages[-2].raffinate)
+                <= target_fraction + PROGRESS_TOL
+            )
+            if not penultimate_crosses:
+                reconciled = candidate
+            else:
+                for count in range(initial_count - 1, 0, -1):
+                    lower_candidate = solve_count(count)
+                    if lower_candidate is None:
+                        continue
+                    _, lower_stages = lower_candidate
+                    lower_penultimate_crosses = (
+                        count > 1
+                        and _role_fraction(model, lower_stages[-2].raffinate)
+                        <= target_fraction + PROGRESS_TOL
+                    )
+                    if not lower_penultimate_crosses:
+                        reconciled = lower_candidate
+                        break
+                if reconciled is None:
+                    raise UnreachableRaffinateTargetError(
+                        "The autoconsistent cascade crosses the target before its last stage, "
+                        "and no lower integer-stage solution was found"
+                    )
+        else:
+            # Larger counts are needed only when the geometric staircase count has no
+            # autoconsistent cascade that reaches the requested objective.
+            for count in range(initial_count + 1, MAX_HUNTER_NASH_STAGES + 1):
+                higher_candidate = solve_count(count)
+                if higher_candidate is None:
+                    continue
+                _, higher_stages = higher_candidate
+                penultimate_crosses = (
+                    count > 1
+                    and _role_fraction(model, higher_stages[-2].raffinate)
+                    <= target_fraction + PROGRESS_TOL
+                )
+                if penultimate_crosses:
+                    raise UnreachableRaffinateTargetError(
+                        "A higher-count autoconsistent cascade crosses the target before its last stage"
+                    )
+                reconciled = higher_candidate
+                break
+        if reconciled is None:
+            raise UnreachableRaffinateTargetError("No physical self-consistent integer-stage cascade reaches the requested raffinate target")
+        initial, stages = reconciled
     stages = reconstruct_stage_flows(inputs, initial.operating_solvent_kg_h, stages)
     first_stage = stages[0]
     final_stage = stages[-1]

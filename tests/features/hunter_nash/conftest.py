@@ -49,3 +49,53 @@ def shuffled_ternary_system(smooth_ternary_inputs) -> TernaryEquilibriumSystem:
 @pytest.fixture(params=[("A", "B", "C"), ("B", "C", "A"), ("C", "A", "B")])
 def role_permutation(request):
     return request.param
+
+
+@pytest.fixture
+def part2_academic_inputs() -> TernarySystemInputs:
+    """Part 2, p. 2: chloroform/acetic acid/water mass-fraction data."""
+    percentages = (
+        ((99.01, 0.00, 0.99), (0.84, 0.00, 99.16)),
+        ((91.85, 6.77, 1.38), (1.21, 25.10, 73.69)),
+        ((80.00, 17.72, 2.28), (7.30, 44.12, 48.58)),
+        ((70.13, 25.75, 4.12), (15.11, 50.18, 34.71)),
+        ((67.15, 27.65, 5.20), (18.33, 50.56, 31.11)),
+        ((59.99, 32.08, 7.93), (25.20, 49.41, 25.39)),
+        ((55.81, 34.61, 9.58), (28.85, 47.87, 23.28)),
+    )
+    return TernarySystemInputs(
+        names=ComponentNames("CHCl3", "acetic acid", "water"),
+        roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
+        tie_lines=tuple(
+            ExperimentalTieLine(
+                extract=TernaryComposition(*(value / 100 for value in extract)),
+                raffinate=TernaryComposition(*(value / 100 for value in raffinate)),
+            )
+            for raffinate, extract in percentages
+        ),
+    )
+
+
+@pytest.fixture
+def part3_academic_inputs() -> TernarySystemInputs:
+    """Part 3, p. 2: acetone/TCE/water paired extract and raffinate data."""
+    endpoints = (
+        ((0.60, 0.27, 0.13), (0.55, 0.10, 0.35)),
+        ((0.50, 0.46, 0.04), (0.50, 0.07, 0.43)),
+        ((0.40, 0.57, 0.03), (0.40, 0.03, 0.57)),
+        ((0.30, 0.68, 0.02), (0.30, 0.02, 0.68)),
+        ((0.20, 0.785, 0.015), (0.20, 0.01, 0.79)),
+        ((0.10, 0.89, 0.01), (0.10, 0.005, 0.895)),
+    )
+    return TernarySystemInputs(
+        names=ComponentNames("acetone", "TCE", "water"),
+        roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+        tie_lines=tuple(
+            ExperimentalTieLine(
+                extract=TernaryComposition(*extract),
+                raffinate=TernaryComposition(*raffinate),
+            )
+            for extract, raffinate in endpoints
+        ),
+        explicit_plait_point=None,
+    )

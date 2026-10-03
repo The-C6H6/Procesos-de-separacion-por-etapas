@@ -30,6 +30,34 @@ def test_system_uses_normalized_joint_ordering_parameter_and_reproduces_endpoint
     assert model.parameter_values == system.ordering_audit.parameters
 
 
+def test_academic_terminal_pchip_does_not_fold_valid_tie_line_family(
+    part2_academic_inputs,
+):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    system = build_equilibrium_system(part2_academic_inputs)
+
+    model = TernaryEquilibriumModel(system)
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _segments_cross, _xy
+
+    low, high = model.parameter_values[-2:]
+    parameters = [low + (high - low) * index / 400 for index in range(401)]
+    tie_segments = tuple(
+        (
+            _xy(model.composition_at_parameter(BinodalBranch.EXTRACT, parameter)),
+            _xy(model.composition_at_parameter(BinodalBranch.RAFFINATE, parameter)),
+        )
+        for parameter in parameters
+    )
+    for left in range(len(tie_segments)):
+        for right in range(left + 1, len(tie_segments)):
+            assert not _segments_cross(*tie_segments[left], *tie_segments[right])
+
+
 def test_interpolation_stays_inside_simplex(smooth_ternary_inputs):
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,

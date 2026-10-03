@@ -11,6 +11,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     ExperimentalTieLine,
     HunterNashInputs,
     HunterNashResult,
+    HunterNashStage,
     MinimumSolventCandidate,
     MinimumSolventResult,
     PlaitPoint,
@@ -118,7 +119,14 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
         50.0,
         composition,
         composition,
-        (),
+        (HunterNashStage(
+            1,
+            candidate_extract,
+            candidate_raffinate,
+            TieLineOrigin.EXPERIMENTAL,
+            0.5,
+            equilibrium_residual=0.0,
+        ),),
         CartesianPoint(-0.1, -(3**0.5) / 10),
     )
 
@@ -126,7 +134,8 @@ def test_single_stage_and_hunter_nash_results_are_distinct_immutable_types(
     assert HunterNashResult.__dataclass_params__.frozen
     assert SingleStageResult is not HunterNashResult
     assert single_result.warnings == ()
-    assert hn_result.stage_count == 0
+    assert hn_result.stage_count == 1
+    assert hn_result.achieved_raffinate == candidate_raffinate
     candidate = hn_result.minimum_solvent.candidates[0]
     assert candidate.mixture == candidate_mixture
     assert candidate.mixture != candidate.extract

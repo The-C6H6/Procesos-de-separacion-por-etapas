@@ -201,6 +201,24 @@ class TernaryEquilibriumModel:
         self._plait_reliable = system.plait_continuation_reliable
         if len(self.parameter_values) < 3:
             raise TernaryEquilibriumError("At least three ordered tie lines are required")
+        phase_separations = tuple(
+            hypot(
+                extract_x - raffinate_x,
+                extract_y - raffinate_y,
+            )
+            for (extract_x, extract_y), (raffinate_x, raffinate_y) in (
+                (_xy(line.extract), _xy(line.raffinate))
+                for line in system.ordered_tie_lines
+            )
+        )
+        self._condition_terminal_slope = all(
+            first > second + COORDINATE_TOL
+            for first, second in zip(
+                phase_separations[:-1],
+                phase_separations[1:],
+                strict=True,
+            )
+        )
         self._branches = {
             BinodalBranch.EXTRACT: self._make_branch(
                 tuple(line.extract for line in system.ordered_tie_lines)
@@ -249,11 +267,22 @@ class TernaryEquilibriumModel:
 
     def _make_branch(self, points: tuple[TernaryComposition, ...]) -> _Branch:
         arrays = np.asarray([point.as_tuple() for point in points], dtype=float)
+        parameters = np.asarray(self.parameter_values, dtype=float)
+        terminal_span = parameters[-1] - parameters[-2]
+        terminal_trend = arrays[-1] + (arrays[-1] - arrays[-2])
+        if self._condition_terminal_slope:
+            try:
+                _as_composition(tuple(float(value) for value in terminal_trend))
+            except TernaryEquilibriumError:
+                pass
+            else:
+                parameters = np.append(parameters, parameters[-1] + terminal_span)
+                arrays = np.vstack((arrays, terminal_trend))
         # Interpolate two fractions; the remaining fraction is reconstructed from unity.
         first_index, second_index = 0, 1
         return _Branch(
-            PchipInterpolator(self.parameter_values, arrays[:, first_index], extrapolate=False),
-            PchipInterpolator(self.parameter_values, arrays[:, second_index], extrapolate=False),
+            PchipInterpolator(parameters, arrays[:, first_index], extrapolate=False),
+            PchipInterpolator(parameters, arrays[:, second_index], extrapolate=False),
         )
 
     def _composition(self, branch: BinodalBranch, parameter: float) -> TernaryComposition:

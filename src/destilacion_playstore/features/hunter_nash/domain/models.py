@@ -5,7 +5,7 @@ from enum import StrEnum
 from math import isfinite
 from numbers import Real
 
-from .tolerances import COORDINATE_TOL, COMPOSITION_TOL, flow_values_within_tolerance
+from .tolerances import COMPOSITION_TOL, flow_values_within_tolerance
 
 
 class ComponentKey(StrEnum):
@@ -420,8 +420,6 @@ class HunterNashStage:
             or not isfinite(self.operating_line_parameter)
         ):
             raise ValueError("Operating-line parameter must be finite")
-        if self.operating_line_parameter is not None and self.operating_line_parameter < 1.0 - COORDINATE_TOL:
-            raise ValueError("Operating-line intersection must lie beyond the fixed operating point")
         if len(self.residuals_kg_h) != 3 or any(
             isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
             for value in (*self.residuals_kg_h, self.global_balance_residual_kg_h)
@@ -450,6 +448,8 @@ class HunterNashResult:
     overall_component_balance_residuals_kg_h: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.stages, tuple) or not self.stages:
+            raise ValueError("Hunter-Nash result requires at least one stage")
         values = (self.overall_global_balance_residual_kg_h, *self.overall_component_balance_residuals_kg_h)
         if len(self.overall_component_balance_residuals_kg_h) != 3 or any(
             isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
@@ -460,3 +460,8 @@ class HunterNashResult:
     @property
     def stage_count(self) -> int:
         return len(self.stages)
+
+    @property
+    def achieved_raffinate(self) -> TernaryComposition:
+        """Return the final full-stage raffinate composition actually achieved."""
+        return self.stages[-1].raffinate
