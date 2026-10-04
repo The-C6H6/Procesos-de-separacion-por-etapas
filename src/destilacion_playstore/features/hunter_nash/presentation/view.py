@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from math import isfinite
 
 import flet as ft
 
@@ -94,7 +95,18 @@ class HunterNashView:
         )
         self.composition_editor = CompositionEditor(on_change=self._shared_changed)
         self.tie_line_editor.controls = _section_controls([self.composition_editor.control])
-        self.plait_point = ft.TextField(label="Punto de pliegue explícito (A %, B %)", value="", on_change=lambda _: self._shared_changed())
+        self.plait_point_fields = [
+            ft.TextField(
+                label=label,
+                value="",
+                expand=True,
+                keyboard_type=ft.KeyboardType.NUMBER,
+                read_only=index == 2,
+                on_change=(lambda _: self._plait_point_changed()) if index < 2 else None,
+            )
+            for index, label in enumerate(("A %", "B %", "C %"))
+        ]
+        self.plait_point_error = ft.Text(size=11, color="#B42318")
         self.common_editor = ft.ExpansionTile(
             title="01 · Sistema ternario y equilibrio",
             expanded=True,
@@ -102,7 +114,9 @@ class HunterNashView:
             controls=_section_controls([
                 ft.Row(self.name_fields, spacing=12),
                 ft.Row(self.role_dropdowns, spacing=12),
-                self.plait_point,
+                ft.Text("Punto de pliegue: DATO OPCIONAL", size=12, color=GRAPHITE),
+                ft.Row(self.plait_point_fields, spacing=12),
+                self.plait_point_error,
                 self.tie_line_editor,
             ]),
             bgcolor=LAB_PAPER,
@@ -261,17 +275,55 @@ class HunterNashView:
         if len(capture.tie_lines) < 3:
             raise ValueError("Se necesitan al menos tres líneas de reparto válidas.")
         point = None
-        if self.plait_point.value.strip():
-            a_text, b_text = (part.strip() for part in self.plait_point.value.split(",", maxsplit=1))
+        a_text, b_text = (field.value.strip() for field in self.plait_point_fields[:2])
+        if a_text or b_text:
+            self._update_plait_point()
+            if self.plait_point_error.value:
+                raise ValueError(self.plait_point_error.value)
             a, b = float(a_text) / 100, float(b_text) / 100
             point = TernaryComposition(a, b, 1 - a - b)
         return TernarySystemInputs(self._names(), self._roles(), capture.tie_lines, point)
+
+    def _update_plait_point(self) -> None:
+        a, b, c = self.plait_point_fields
+        a_text, b_text = a.value.strip(), b.value.strip()
+        if not a_text and not b_text:
+            c.value = ""
+            self.plait_point_error.value = ""
+            return
+        if not a_text or not b_text:
+            c.value = ""
+            self.plait_point_error.value = "Completa los valores de A y B para indicar el punto de pliegue."
+            return
+        try:
+            first, second = float(a_text), float(b_text)
+            complement = 100.0 - first - second
+            if (
+                not isfinite(first)
+                or not isfinite(second)
+                or first < 0
+                or second < 0
+                or first > 100
+                or second > 100
+                or complement < 0
+            ):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            c.value = ""
+            self.plait_point_error.value = "Usa valores numéricos finitos de A y B entre 0 y 100 cuya suma no supere 100 %."
+            return
+        c.value = f"{complement:.2f}"
+        self.plait_point_error.value = ""
+
+    def _plait_point_changed(self) -> None:
+        self._update_plait_point()
+        self._shared_changed()
 
     def _shared_changed(self) -> None:
         self._capture_revision += 1
         try:
             capture = self.composition_editor.capture()
-            self.state.update_shared_capture(capture, signature=(self._capture_revision, tuple(field.value for field in self.name_fields), tuple(d.value for d in self.role_dropdowns), self.plait_point.value))
+            self.state.update_shared_capture(capture, signature=(self._capture_revision, tuple(field.value for field in self.name_fields), tuple(d.value for d in self.role_dropdowns), tuple(field.value for field in self.plait_point_fields)))
         except Exception:
             self.state.update_shared_capture(None, signature=(self._capture_revision,))
         self._active_result = None

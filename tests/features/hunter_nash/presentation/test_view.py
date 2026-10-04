@@ -163,6 +163,100 @@ def test_view_layout_contains_explicit_role_controls_and_no_database_dependency(
     assert view.control.content.scroll == ft.ScrollMode.AUTO
 
 
+def test_plait_point_capture_has_optional_label_and_three_fields_with_read_only_complement() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+
+    controls = view.common_editor.controls[0].content.controls
+    assert any(isinstance(control, ft.Text) and control.value == "Punto de pliegue: DATO OPCIONAL" for control in controls)
+    assert len(view.plait_point_fields) == 3
+    assert [field.label for field in view.plait_point_fields] == ["A %", "B %", "C %"]
+    assert view.plait_point_fields[2].read_only
+
+
+def test_plait_point_capture_calculates_valid_complement_and_clears_error() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    a, b, c = view.plait_point_fields
+    a.value, b.value = "20", "30"
+
+    view._update_plait_point()
+
+    assert c.value == "50.00"
+    assert view.plait_point_error.value == ""
+
+
+@pytest.mark.parametrize("a_value,b_value", [("abc", "20"), ("inf", "20"), ("-1", "20"), ("101", "0"), ("80", "21")])
+def test_plait_point_capture_rejects_invalid_values(a_value, b_value) -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    a, b, c = view.plait_point_fields
+    a.value, b.value = a_value, b_value
+
+    view._update_plait_point()
+
+    assert c.value == ""
+    assert view.plait_point_error.value
+
+
+def test_plait_point_capture_allows_both_values_empty_for_estimation() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+
+    view._update_plait_point()
+
+    assert view.plait_point_fields[2].value == ""
+    assert view.plait_point_error.value == ""
+
+
+def test_plait_point_capture_clears_previous_error_when_values_are_deleted() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    a, b, c = view.plait_point_fields
+    a.value, b.value = "80", "21"
+    view._update_plait_point()
+    assert view.plait_point_error.value
+
+    a.value = b.value = ""
+    view._update_plait_point()
+
+    assert c.value == ""
+    assert view.plait_point_error.value == ""
+
+
+def test_plait_point_capture_rejects_a_single_missing_value() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    view.plait_point_fields[0].value = "20"
+
+    view._update_plait_point()
+
+    assert view.plait_point_fields[2].value == ""
+    assert "completa" in view.plait_point_error.value.lower()
+
+
+def test_common_inputs_normalizes_explicit_plait_point_or_uses_none() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    for row in view.composition_editor.rows:
+        for field, value in zip((row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b), ("10", "20", "20", "10"), strict=True):
+            field.value = value
+    view.plait_point_fields[0].value, view.plait_point_fields[1].value = "20", "30"
+
+    assert view._common_inputs().explicit_plait_point == TernaryComposition(0.2, 0.3, 0.5)
+
+    view.plait_point_fields[0].value = view.plait_point_fields[1].value = ""
+    assert view._common_inputs().explicit_plait_point is None
+
+
+def test_plait_point_change_invalidates_shared_results() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    view.state.update_shared_capture(object(), signature="common")
+    view.state.accept_shared_model(object())
+    view.state.switch_mode("single_stage")
+    view.state.update_mode_signature("single_stage", "single")
+    view.state.store_result("single_stage", object())
+
+    view.plait_point_fields[0].value = "12"
+    view.plait_point_fields[0].on_change(None)
+
+    assert view.state.result_for("single_stage") is None
+    assert view.state.model is None
+
+
 def test_input_sections_wrap_content_with_consistent_spacing_and_padding() -> None:
     view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
 
@@ -253,8 +347,8 @@ def test_hunter_nash_stepping_switch_disables_as_soon_as_result_is_stale(edit) -
     view.diagram_switches["show_hunter_nash"].disabled = False
 
     if edit == "common":
-        view.plait_point.value = "10, 20"
-        view.plait_point.on_change(None)
+        view.plait_point_fields[0].value = "10"
+        view.plait_point_fields[0].on_change(None)
     else:
         view.target_solute.value = "5"
         view.target_solute.on_change(None)
