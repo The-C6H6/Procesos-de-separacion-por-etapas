@@ -161,15 +161,21 @@ def order_solubility_points(
     component_slots = {"A": 0, "B": 1, "C": 2}
     solvent_slot = component_slots[roles.extraction_solvent.value]
     carrier_slot = component_slots[roles.carrier.value]
-    forward_score = (
-        points[path[0]].as_tuple()[solvent_slot]
-        - points[path[-1]].as_tuple()[solvent_slot]
-        + points[path[-1]].as_tuple()[carrier_slot]
-        - points[path[0]].as_tuple()[carrier_slot]
+    start = points[path[0]].as_tuple()
+    end = points[path[-1]].as_tuple()
+    forward_is_physical = (
+        start[solvent_slot] > end[solvent_slot] + ORDERING_AMBIGUITY_TOL
+        and end[carrier_slot] > start[carrier_slot] + ORDERING_AMBIGUITY_TOL
     )
-    if abs(forward_score) <= ORDERING_AMBIGUITY_TOL:
-        raise TernaryEquilibriumError("Solubility-point path orientation is ambiguous")
-    if forward_score < 0.0:
+    reverse_is_physical = (
+        end[solvent_slot] > start[solvent_slot] + ORDERING_AMBIGUITY_TOL
+        and start[carrier_slot] > end[carrier_slot] + ORDERING_AMBIGUITY_TOL
+    )
+    if forward_is_physical == reverse_is_physical:
+        raise TernaryEquilibriumError(
+            "Solubility-point endpoints cannot be oriented solvent-rich to carrier-rich"
+        )
+    if reverse_is_physical:
         path = tuple(reversed(path))
 
     if plait_point is not None:

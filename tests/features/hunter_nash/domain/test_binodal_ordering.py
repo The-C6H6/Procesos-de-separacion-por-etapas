@@ -95,6 +95,17 @@ def test_path_orientation_uses_component_roles(permutation):
     assert audit.direction == "forward"
 
 
+def test_orientation_rejects_combined_score_when_solvent_endpoint_is_wrong():
+    roles = ComponentRoleMap(ComponentKey.C, ComponentKey.A, ComponentKey.B)
+    points = tuple(
+        _composition(solvent, carrier, roles)
+        for solvent, carrier in ((0.45, 0.25), (0.47, 0.33), (0.50, 0.40))
+    )
+    ties = (ExperimentalTieLine(points[0], points[-1]),) * 3
+    with pytest.raises(TernaryEquilibriumError, match="cannot be oriented"):
+        order_solubility_points(points, roles, ties, PlaitPoint(points[1]))
+
+
 def test_audit_retains_input_row_permutation(binodal_case):
     roles, points, ties = binodal_case
     rows = (points[4], points[0], points[5], points[1], points[3], points[2])
@@ -110,10 +121,11 @@ def test_self_intersecting_candidate_path_is_rejected():
 
 def test_equal_cost_alternative_orders_are_rejected():
     roles = ComponentRoleMap(ComponentKey.C, ComponentKey.A, ComponentKey.B)
-    points = tuple(
-        _composition(solvent, carrier, roles)
-        for solvent, carrier in ((0.75, 0.05), (0.55, 0.25), (0.35, 0.05), (0.55, 0.10))
+    points = (
+        TernaryComposition(1.0, 0.0, 0.0),
+        TernaryComposition(0.0, 1.0, 0.0),
+        TernaryComposition(0.0, 0.0, 1.0),
     )
-    ties = tuple(ExperimentalTieLine(points[0], points[2]) for _ in range(3))
-    with pytest.raises(TernaryEquilibriumError, match="alternative paths|single path"):
-        order_solubility_points(points, roles, ties, PlaitPoint(points[3]))
+    ties = tuple(ExperimentalTieLine(points[0], points[1]) for _ in range(3))
+    with pytest.raises(TernaryEquilibriumError, match="materially equal alternative paths"):
+        order_solubility_points(points, roles, ties, None)
