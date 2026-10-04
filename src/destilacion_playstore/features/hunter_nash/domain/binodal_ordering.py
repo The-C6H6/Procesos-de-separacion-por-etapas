@@ -11,6 +11,7 @@ from .models import (
     ComponentRoleMap,
     ExperimentalTieLine,
     PlaitPoint,
+    PlaitPointOrigin,
     TernaryComposition,
 )
 from .tolerances import ORDERING_AMBIGUITY_TOL
@@ -182,7 +183,11 @@ def order_solubility_points(
         plait_xy = _xy(plait_point.composition)
         distances = tuple(_distance(coordinates[index], plait_xy) for index in path)
         nearest = sorted(range(count), key=lambda index: distances[index])
-        if len(nearest) > 1 and abs(distances[nearest[0]] - distances[nearest[1]]) <= ORDERING_AMBIGUITY_TOL:
+        if (
+            plait_point.origin is PlaitPointOrigin.EXPERIMENTAL
+            and len(nearest) > 1
+            and abs(distances[nearest[0]] - distances[nearest[1]]) <= ORDERING_AMBIGUITY_TOL
+        ):
             raise TernaryEquilibriumError("Plait-point split is ambiguous between solubility samples")
         split = nearest[0]
     else:

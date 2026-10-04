@@ -25,9 +25,85 @@ def test_system_uses_normalized_joint_ordering_parameter_and_reproduces_endpoint
 
     assert system.ordering_audit.parameters[0] == 0.0
     assert system.ordering_audit.parameters[-1] == 1.0
-    assert model.composition_at_parameter(BinodalBranch.EXTRACT, 0.0) == system.ordered_tie_lines[0].extract
-    assert model.composition_at_parameter(BinodalBranch.RAFFINATE, 1.0) == system.ordered_tie_lines[-1].raffinate
+    assert model.composition_at_parameter(BinodalBranch.EXTRACT, 0.0).as_tuple() == pytest.approx(
+        system.tie_line_projection_audit[0].tie_line.extract.as_tuple(), abs=5e-3
+    )
+    assert model.composition_at_parameter(BinodalBranch.RAFFINATE, 1.0).as_tuple() == pytest.approx(
+        system.tie_line_projection_audit[-1].tie_line.raffinate.as_tuple(), abs=5e-3
+    )
     assert model.parameter_values == system.ordering_audit.parameters
+
+
+def test_equilibrium_system_stores_independent_solubility_and_projection_audits(
+    smooth_ternary_inputs,
+):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import build_equilibrium_system
+
+    system = build_equilibrium_system(smooth_ternary_inputs)
+
+    assert system.binodal_ordering_audit is not None
+    assert system.binodal_ordering_audit.ordered_points
+    assert len(system.tie_line_projection_audit) == len(smooth_ternary_inputs.tie_lines)
+    assert tuple(item.tie_line for item in system.tie_line_projection_audit) == system.ordered_tie_lines
+    assert all(item.extract_residual <= 5e-3 for item in system.tie_line_projection_audit)
+    assert all(item.raffinate_residual <= 5e-3 for item in system.tie_line_projection_audit)
+    assert all(item.tie_line in smooth_ternary_inputs.tie_lines for item in system.tie_line_projection_audit)
+
+
+def test_projection_checks_branch_endpoints_and_accepts_distance_within_tolerance():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _project_endpoint
+    from destilacion_playstore.features.hunter_nash.domain.geometry import (
+        cartesian_to_ternary,
+        ternary_to_cartesian,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import (
+        BINODAL_ENDPOINT_DISTANCE_TOL,
+    )
+
+    branch = (
+        TernaryComposition(0.2, 0.7, 0.1),
+        TernaryComposition(0.3, 0.6, 0.1),
+        TernaryComposition(0.4, 0.5, 0.1),
+    )
+    endpoint_parameter, endpoint_residual = _project_endpoint(branch[0], branch)
+    assert endpoint_parameter == 0.0
+    assert endpoint_residual == pytest.approx(0.0, abs=1e-12)
+
+    point = ternary_to_cartesian(branch[1])
+    offset = 0.9 * BINODAL_ENDPOINT_DISTANCE_TOL
+    near = cartesian_to_ternary(type(point)(point.x - 0.8660254037844386 * offset, point.y + 0.5 * offset))
+    _, residual = _project_endpoint(near, branch)
+    assert residual == pytest.approx(0.9 * BINODAL_ENDPOINT_DISTANCE_TOL, abs=1e-8)
+
+
+def test_projection_rejects_endpoint_outside_tolerance_or_on_wrong_branch():
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _project_endpoint
+    from destilacion_playstore.features.hunter_nash.domain.geometry import (
+        cartesian_to_ternary,
+        ternary_to_cartesian,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import (
+        BINODAL_ENDPOINT_DISTANCE_TOL,
+    )
+
+    branch = (
+        TernaryComposition(0.2, 0.7, 0.1),
+        TernaryComposition(0.3, 0.6, 0.1),
+        TernaryComposition(0.4, 0.5, 0.1),
+    )
+    point = ternary_to_cartesian(branch[1])
+    offset = 1.1 * BINODAL_ENDPOINT_DISTANCE_TOL
+    outside = cartesian_to_ternary(type(point)(point.x - 0.8660254037844386 * offset, point.y + 0.5 * offset))
+    wrong_branch = tuple(
+        TernaryComposition(a, b, 1.0 - a - b)
+        for a, b in ((0.2, 0.1), (0.3, 0.1), (0.4, 0.1))
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="declared binodal branch"):
+        _project_endpoint(outside, branch)
+    with pytest.raises(TernaryEquilibriumError, match="declared binodal branch"):
+        _project_endpoint(branch[1], wrong_branch)
 
 
 def test_academic_terminal_pchip_does_not_fold_valid_tie_line_family(
@@ -108,7 +184,7 @@ def test_branch_intersection_includes_an_experimental_endpoint(smooth_ternary_in
 
     intersections = model.branch_intersections(line, BinodalBranch.EXTRACT, infinite=True)
 
-    assert intersections[0].composition == endpoint
+    assert intersections[0].composition.as_tuple() == pytest.approx(endpoint.as_tuple(), abs=1e-9)
 
 
 def test_role_fraction_lookup_returns_all_roots_or_rejects_ambiguity(smooth_ternary_inputs):
@@ -160,8 +236,8 @@ def test_plural_tie_line_query_returns_every_matching_infinite_extension(smooth_
     matches = model.tie_lines_through(point, TieLineQuery.INFINITE_LINE)
 
     assert len(matches) == 1
-    assert matches[0].extract == first.extract
-    assert matches[0].raffinate == first.raffinate
+    assert matches[0].extract.as_tuple() == pytest.approx(first.extract.as_tuple(), abs=5e-3)
+    assert matches[0].raffinate.as_tuple() == pytest.approx(first.raffinate.as_tuple(), abs=5e-3)
     assert model.tie_line_through(point, TieLineQuery.INFINITE_LINE) == matches[0]
 
 
@@ -222,8 +298,8 @@ def test_infinite_tie_line_accepts_physical_point_beyond_segment(smooth_ternary_
         model.tie_line_through(query, TieLineQuery.SEGMENT)
     result = model.tie_line_through(query, TieLineQuery.INFINITE_LINE)
 
-    assert result.extract == first.extract
-    assert result.raffinate == first.raffinate
+    assert result.extract.as_tuple() == pytest.approx(first.extract.as_tuple(), abs=5e-3)
+    assert result.raffinate.as_tuple() == pytest.approx(first.raffinate.as_tuple(), abs=5e-3)
     assert result.origin.value == "experimental"
 
 
@@ -339,6 +415,8 @@ def _converging_inputs(base, lambdas=(0.6, 0.7, 1.0), *, explicit=True):
     return replace(
         base,
         tie_lines=tuple(lines),
+        solubility_points=tuple(point for line in lines for point in (line.extract, line.raffinate))
+        + (TernaryComposition(0.475, 0.325, 0.2),),
         explicit_plait_point=TernaryComposition(0.475, 0.325, 0.2) if explicit else None,
     )
 
@@ -461,7 +539,10 @@ def test_branch_intersection_accepts_exterior_cartesian_line_and_returns_paramet
 
     intersections = model.branch_intersections(line, BinodalBranch.EXTRACT, infinite=True)
 
-    match = next(item for item in intersections if item.composition == endpoint)
+    match = min(intersections, key=lambda item: sum(abs(a - b) for a, b in zip(
+        item.composition.as_tuple(), endpoint.as_tuple(), strict=True
+    )))
+    assert match.composition.as_tuple() == pytest.approx(endpoint.as_tuple(), abs=5e-3)
     assert match.parameter == 0.0
     assert match.origin is TieLineOrigin.EXPERIMENTAL
 
@@ -514,31 +595,18 @@ def test_branch_intersection_marks_extrapolated_continuation(smooth_ternary_inpu
 
 
 def test_role_fraction_lookup_rejects_nonmonotonic_multiple_roots(smooth_ternary_inputs):
-    from dataclasses import replace
-
     from destilacion_playstore.core.exceptions import TernaryEquilibriumError
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import TernaryEquilibriumModel, build_equilibrium_system
-    from destilacion_playstore.features.hunter_nash.domain.models import (
-        ExperimentalTieLine,
-        TernaryEquilibriumSystem,
-        TieLineOrderingAudit,
-    )
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _Branch
+    from scipy.interpolate import PchipInterpolator
 
     system = build_equilibrium_system(smooth_ternary_inputs)
-    lines = (
-        ExperimentalTieLine(TernaryComposition(0.2, 0.7, 0.1), TernaryComposition(0.15, 0.65, 0.2)),
-        ExperimentalTieLine(TernaryComposition(0.6, 0.3, 0.1), TernaryComposition(0.55, 0.25, 0.2)),
-        ExperimentalTieLine(TernaryComposition(0.3, 0.4, 0.3), TernaryComposition(0.25, 0.35, 0.4)),
+    model = TernaryEquilibriumModel(system)
+    nodes = (0.0, 0.07, 0.14, 0.22)
+    model._branches[BinodalBranch.EXTRACT] = _Branch(
+        PchipInterpolator(nodes, (0.2, 0.6, 0.3, 0.7)),
+        PchipInterpolator(nodes, (0.7, 0.2, 0.65, 0.2)),
     )
-    audit = replace(
-        system.ordering_audit,
-        parameters=(0.0, 0.5, 1.0),
-        ordered_tie_lines=lines,
-    )
-    nonmonotonic = TernaryEquilibriumSystem(
-        system.inputs, lines, audit, None, (), False
-    )
-    model = TernaryEquilibriumModel(nonmonotonic)
 
     with pytest.raises(TernaryEquilibriumError, match="multiple"):
         model.composition_at_role_fraction(BinodalBranch.EXTRACT, ComponentRole.SOLUTE, 0.4)

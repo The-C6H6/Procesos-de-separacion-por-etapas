@@ -28,7 +28,7 @@ def smooth_ternary_inputs() -> TernarySystemInputs:
             point
             for line in tie_lines
             for point in (line.extract, line.raffinate)
-        ),
+        ) + (TernaryComposition(0.25, 0.4, 0.35),),
         tie_lines=tie_lines,
     )
 
@@ -75,7 +75,7 @@ def part2_academic_inputs() -> TernarySystemInputs:
             TernaryComposition(*(value / 100 for value in composition))
             for pair in percentages
             for composition in pair
-        ),
+        ) + (TernaryComposition(0.4233, 0.4124, 0.1643),),
         tie_lines=tuple(
             ExperimentalTieLine(
                 extract=TernaryComposition(*(value / 100 for value in extract)),
@@ -83,6 +83,7 @@ def part2_academic_inputs() -> TernarySystemInputs:
             )
             for raffinate, extract in percentages
         ),
+        explicit_plait_point=TernaryComposition(0.4233, 0.4124, 0.1643),
     )
 
 
@@ -104,7 +105,7 @@ def part3_academic_inputs() -> TernarySystemInputs:
             TernaryComposition(*composition)
             for pair in endpoints
             for composition in pair
-        ),
+        ) + (TernaryComposition(0.575, 0.185, 0.24),),
         tie_lines=tuple(
             ExperimentalTieLine(
                 extract=TernaryComposition(*extract),
@@ -112,5 +113,5 @@ def part3_academic_inputs() -> TernarySystemInputs:
             )
             for extract, raffinate in endpoints
         ),
-        explicit_plait_point=None,
+        explicit_plait_point=TernaryComposition(0.575, 0.185, 0.24),
     )

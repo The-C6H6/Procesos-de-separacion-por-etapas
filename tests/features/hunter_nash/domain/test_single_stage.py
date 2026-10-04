@@ -82,6 +82,9 @@ def test_single_stage_retains_extrapolated_tie_line_and_warns(smooth_ternary_inp
     system_inputs = replace(
         smooth_ternary_inputs,
         tie_lines=tuple(lines),
+        solubility_points=tuple(
+            point for line in lines for point in (line.extract, line.raffinate)
+        ) + (TernaryComposition(0.475, 0.325, 0.2),),
         explicit_plait_point=TernaryComposition(0.475, 0.325, 0.2),
     )
     model = TernaryEquilibriumModel(build_equilibrium_system(system_inputs))

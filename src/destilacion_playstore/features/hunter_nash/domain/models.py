@@ -206,6 +206,26 @@ class TieLineOrderingAudit:
 
 
 @dataclass(frozen=True, slots=True)
+class TieLineProjectionAudit:
+    tie_line: ExperimentalTieLine
+    extract_parameter: float
+    raffinate_parameter: float
+    extract_residual: float
+    raffinate_residual: float
+
+    def __post_init__(self) -> None:
+        values = (self.extract_parameter, self.raffinate_parameter)
+        residuals = (self.extract_residual, self.raffinate_residual)
+        if not isinstance(self.tie_line, ExperimentalTieLine):
+            raise ValueError("Projection audit requires its original experimental tie line")
+        if any(
+            isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value)
+            for value in (*values, *residuals)
+        ) or any(value < 0.0 for value in residuals):
+            raise ValueError("Projection parameters and residuals must be finite; residuals must be nonnegative")
+
+
+@dataclass(frozen=True, slots=True)
 class TernaryEquilibriumSystem:
     inputs: TernarySystemInputs
     ordered_tie_lines: tuple[ExperimentalTieLine, ...]
@@ -215,6 +235,7 @@ class TernaryEquilibriumSystem:
     plait_continuation_reliable: bool = False
     plait_closure_parameter: float | None = None
     binodal_ordering_audit: BinodalOrderingAudit | None = None
+    tie_line_projection_audit: tuple[TieLineProjectionAudit, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
