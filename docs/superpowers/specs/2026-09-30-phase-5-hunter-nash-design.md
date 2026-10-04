@@ -887,10 +887,9 @@ Expected errors do not show tracebacks and do not enable stale exports.
 - stage-flow reconstruction and every component balance;
 - extrapolated-stage provenance;
 - stall, cycle, and maximum-stage errors;
-- independent-binodal and tie-line-correspondence Part 3 regression preserves
-  the verified result: `Smin ≈ 462.008086 kg/h`,
-  `S ≈ 693.012130 kg/h`, 4 complete stages, target solute fraction `0.10`,
-  and achieved raffinate solute fraction `≈ 0.083883819`;
+- independently validate and record the Part 3 result produced by the
+  solubility-sourced binodal and tie-line correspondence; do not force the
+  previous paired-endpoint values if the corrected geometry changes them;
 - preserve the material's graphical readings near `Smin ≈ 233 kg/h`,
   `S ≈ 350 kg/h`, and 5 stages as an audited discrepancy, never as normative
   solver expectations.
