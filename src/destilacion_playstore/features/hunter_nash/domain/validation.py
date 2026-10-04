@@ -41,7 +41,7 @@ def _positive_finite(value: float, label: str) -> None:
 
 
 def validate_system_inputs(inputs: TernarySystemInputs) -> None:
-    """Validate component labels, roles, and the minimum complete tie-line set."""
+    """Validate component labels, roles, and equilibrium data point sets."""
     if not isinstance(inputs.roles, ComponentRoleMap):
         raise TernaryValidationError("La asignación de roles A/B/C no es válida")
     names = inputs.names.as_tuple() if hasattr(inputs.names, "as_tuple") else inputs.names
@@ -49,6 +49,12 @@ def validate_system_inputs(inputs: TernarySystemInputs) -> None:
         raise TernaryValidationError("Se requieren nombres no vacíos para A, B y C")
     if len({name.strip().casefold() for name in names}) != 3:
         raise TernaryValidationError("Los nombres de A, B y C deben ser distintos")
+    if not isinstance(inputs.solubility_points, tuple) or len(inputs.solubility_points) < 3:
+        raise TernaryValidationError("Se requieren al menos tres puntos de solubilidad")
+    if any(not isinstance(point, TernaryComposition) for point in inputs.solubility_points):
+        raise TernaryValidationError("Cada punto de solubilidad debe ser una composición ternaria válida")
+    if len(set(inputs.solubility_points)) != len(inputs.solubility_points):
+        raise TernaryValidationError("Los puntos de solubilidad deben ser distintos")
     if len(inputs.tie_lines) < 3:
         raise TernaryValidationError("Se requieren al menos tres líneas de reparto completas")
     for line in inputs.tie_lines:

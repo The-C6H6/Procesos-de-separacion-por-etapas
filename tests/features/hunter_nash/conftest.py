@@ -24,6 +24,11 @@ def smooth_ternary_inputs() -> TernarySystemInputs:
     return TernarySystemInputs(
         names=ComponentNames("A", "B", "C"),
         roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+        solubility_points=tuple(
+            point
+            for line in tie_lines
+            for point in (line.extract, line.raffinate)
+        ),
         tie_lines=tie_lines,
     )
 
@@ -66,6 +71,11 @@ def part2_academic_inputs() -> TernarySystemInputs:
     return TernarySystemInputs(
         names=ComponentNames("CHCl3", "acetic acid", "water"),
         roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
+        solubility_points=tuple(
+            TernaryComposition(*(value / 100 for value in composition))
+            for pair in percentages
+            for composition in pair
+        ),
         tie_lines=tuple(
             ExperimentalTieLine(
                 extract=TernaryComposition(*(value / 100 for value in extract)),
@@ -90,6 +100,11 @@ def part3_academic_inputs() -> TernarySystemInputs:
     return TernarySystemInputs(
         names=ComponentNames("acetone", "TCE", "water"),
         roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+        solubility_points=tuple(
+            TernaryComposition(*composition)
+            for pair in endpoints
+            for composition in pair
+        ),
         tie_lines=tuple(
             ExperimentalTieLine(
                 extract=TernaryComposition(*extract),

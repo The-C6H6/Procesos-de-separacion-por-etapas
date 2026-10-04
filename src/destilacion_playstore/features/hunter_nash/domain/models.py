@@ -179,6 +179,19 @@ class TernarySystemInputs:
     roles: ComponentRoleMap
     tie_lines: tuple[ExperimentalTieLine, ...]
     explicit_plait_point: TernaryComposition | None = None
+    solubility_points: tuple[TernaryComposition, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class BinodalOrderingAudit:
+    original_to_ordered_indices: tuple[int, ...]
+    ordered_points: tuple[TernaryComposition, ...]
+    extract_branch_points: tuple[TernaryComposition, ...]
+    raffinate_branch_points: tuple[TernaryComposition, ...]
+    split_index: int
+    direction: str
+    source_row_indices: tuple[int, ...]
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +214,7 @@ class TernaryEquilibriumSystem:
     warnings: tuple[str, ...] = ()
     plait_continuation_reliable: bool = False
     plait_closure_parameter: float | None = None
+    binodal_ordering_audit: BinodalOrderingAudit | None = None
 
 
 @dataclass(frozen=True, slots=True)

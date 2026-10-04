@@ -126,3 +126,18 @@ def test_system_validation_does_not_reorder_declared_tie_line_endpoints(smooth_t
     first = smooth_ternary_inputs.tie_lines[0]
     validate_system_inputs(smooth_ternary_inputs)
     assert smooth_ternary_inputs.tie_lines[0] is first
+
+
+def test_system_inputs_require_three_solubility_points(smooth_ternary_inputs):
+    inputs = replace(smooth_ternary_inputs, solubility_points=())
+
+    with pytest.raises(TernaryValidationError, match="solubilidad"):
+        validate_system_inputs(inputs)
+
+
+def test_system_inputs_reject_duplicate_solubility_points(smooth_ternary_inputs):
+    duplicate_points = (*smooth_ternary_inputs.solubility_points[:2], smooth_ternary_inputs.solubility_points[0])
+    inputs = replace(smooth_ternary_inputs, solubility_points=duplicate_points)
+
+    with pytest.raises(TernaryValidationError, match="distint|duplic"):
+        validate_system_inputs(inputs)

@@ -3,6 +3,7 @@ import pytest
 from destilacion_playstore.features.hunter_nash.domain.models import (
     CandidateRejectionReason,
     CandidateStatus,
+    BinodalOrderingAudit,
     CartesianPoint,
     ComponentKey,
     ComponentNames,
@@ -21,7 +22,10 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     SingleStageResult,
     SolventMode,
     TernaryComposition,
+    TernaryEquilibriumSystem,
+    TernarySystemInputs,
     TieLineOrigin,
+    TieLineOrderingAudit,
 )
 
 
@@ -160,8 +164,43 @@ def test_three_complete_tie_lines_are_the_minimum():
         validate_system_inputs(TernarySystemInputs(
             names=ComponentNames("A", "B", "C"),
             roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+            solubility_points=(
+                TernaryComposition(0.1, 0.8, 0.1),
+                TernaryComposition(0.2, 0.7, 0.1),
+                TernaryComposition(0.3, 0.6, 0.1),
+            ),
             tie_lines=incomplete,
         ))
+
+
+def test_equilibrium_system_retains_raw_and_ordered_solubility_audit():
+    raw_points = tuple(TernaryComposition(x, 0.5 - x / 2, 0.5 - x / 2) for x in (0.1, 0.2, 0.3))
+    ordered_points = tuple(reversed(raw_points))
+    inputs = TernarySystemInputs(
+        names=ComponentNames("A", "B", "C"),
+        roles=ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
+        solubility_points=raw_points,
+        tie_lines=(),
+    )
+    audit = BinodalOrderingAudit(
+        original_to_ordered_indices=(2, 1, 0),
+        ordered_points=ordered_points,
+        extract_branch_points=ordered_points,
+        raffinate_branch_points=ordered_points,
+        split_index=1,
+        direction="reverse",
+        source_row_indices=(2, 1, 0),
+    )
+    system = TernaryEquilibriumSystem(
+        inputs=inputs,
+        ordered_tie_lines=(),
+        ordering_audit=TieLineOrderingAudit((), ()),
+        plait_point=None,
+        binodal_ordering_audit=audit,
+    )
+
+    assert system.inputs.solubility_points is raw_points
+    assert system.binodal_ordering_audit is audit
 
 
 def test_plait_point_preserves_estimation_origin_and_residual():

@@ -118,11 +118,13 @@ def test_two_component_role_maps_do_not_change_geometric_order(lines):
         ComponentNames("A", "B", "C"),
         ComponentRoleMap(ComponentKey.A, ComponentKey.B, ComponentKey.C),
         lines,
+        solubility_points=tuple(point for line in lines for point in (line.extract, line.raffinate)),
     )
     second_inputs = TernarySystemInputs(
         ComponentNames("A", "B", "C"),
         ComponentRoleMap(ComponentKey.C, ComponentKey.A, ComponentKey.B),
         lines,
+        solubility_points=tuple(point for line in lines for point in (line.extract, line.raffinate)),
     )
 
     first_order = order_tie_lines(first_inputs.tie_lines)
