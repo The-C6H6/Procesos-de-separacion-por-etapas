@@ -571,7 +571,11 @@ class TernaryEquilibriumModel:
         curve = self._branches[branch]
 
         def speed(parameter: float) -> float:
-            return hypot(float(curve.first.derivative()(parameter)), float(curve.second.derivative()(parameter)))
+            a_prime = float(curve.first.derivative()(parameter))
+            b_prime = float(curve.second.derivative()(parameter))
+            x_prime = -0.5 * a_prime - b_prime
+            y_prime = (3.0**0.5 / 2.0) * a_prime
+            return hypot(x_prime, y_prime)
 
         length, _ = quad(speed, min(start, end), max(start, end), epsabs=1e-12, epsrel=1e-10)
         return float(length)

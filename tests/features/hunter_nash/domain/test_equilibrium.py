@@ -273,10 +273,101 @@ def test_projection_stationary_roots_handles_degenerate_repeated_and_near_real_r
         )
 
 
+def test_projection_stationary_roots_retains_solver_generated_multiple_root():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        _projection_stationary_roots,
+    )
+
+    # x(t) = t**3, y(t) = 0 makes d(|x|**2)/dt = 6*t**5: a
+    # solver-generated multiplicity-five stationary root at the interval edge.
+    roots = _projection_stationary_roots(
+        np.zeros(4), np.array([-1.0, 0.0, 0.0, 1.0]), (0.0, 0.0), 1.0
+    )
+
+    assert roots
+    assert roots[0] == pytest.approx(0.0, abs=1e-7)
+
+
+def test_projection_stationary_roots_retains_small_nearly_multiple_root():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        _projection_stationary_roots,
+    )
+
+    # x(t) = t**3 - 3e-8*t is tangent to the target at t=1e-4.
+    # Its stationary-distance polynomial has a small, ill-conditioned double root.
+    epsilon = 3e-8
+    tangent_parameter = 1e-4
+    target_x = tangent_parameter**3 - epsilon * tangent_parameter
+    roots = _projection_stationary_roots(
+        np.zeros(4), np.array([-1.0, 0.0, epsilon, 1.0]), (target_x, 0.0), 1.0
+    )
+
+    assert any(parameter == pytest.approx(tangent_parameter, abs=2e-7) for parameter in roots)
+
+
+def test_project_endpoint_recovers_high_precision_minimum_on_difficult_cubic(smooth_ternary_inputs):
+    from math import hypot
+
+    from scipy.interpolate import PchipInterpolator
+    from scipy.optimize import minimize_scalar
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        _project_endpoint,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.geometry import (
+        cartesian_to_ternary,
+        ternary_to_cartesian,
+    )
+    branch = build_equilibrium_system(smooth_ternary_inputs).binodal_ordering_audit.extract_branch_points
+    cartesian = tuple(ternary_to_cartesian(point) for point in branch)
+    chord_lengths = tuple(
+        hypot(right.x - left.x, right.y - left.y)
+        for left, right in zip(cartesian, cartesian[1:])
+    )
+    total_length = sum(chord_lengths)
+    parameters = np.asarray((0.0, *(np.cumsum(chord_lengths) / total_length)))
+    first = PchipInterpolator(parameters, [point.a for point in branch])
+    second = PchipInterpolator(parameters, [point.b for point in branch])
+    interval = min(1, len(parameters) - 2)
+    low, high = float(parameters[interval]), float(parameters[interval + 1])
+    source_parameter = low + 0.371 * (high - low)
+    source_a, source_b = float(first(source_parameter)), float(second(source_parameter))
+    source_xy = ternary_to_cartesian(TernaryComposition(source_a, source_b, 1.0 - source_a - source_b))
+    target = cartesian_to_ternary(CartesianPoint(source_xy.x + 0.0015, source_xy.y - 0.001))
+    target_xy = ternary_to_cartesian(target)
+
+    def distance(parameter):
+        a, b = float(first(parameter)), float(second(parameter))
+        point = ternary_to_cartesian(TernaryComposition(a, b, 1.0 - a - b))
+        return hypot(point.x - target_xy.x, point.y - target_xy.y)
+
+    # Dense bracketing in the test followed by bounded refinement gives an
+    # independent reference; production must find the minimum algebraically.
+    references = []
+    for left, right in zip(parameters, parameters[1:]):
+        samples = np.linspace(float(left), float(right), 4097)
+        best_index = min(range(len(samples)), key=lambda index: distance(float(samples[index])))
+        bracket_left = float(samples[max(0, best_index - 1)])
+        bracket_right = float(samples[min(len(samples) - 1, best_index + 1)])
+        refined = minimize_scalar(
+            distance, bounds=(bracket_left, bracket_right), method="bounded",
+            options={"xatol": 1e-14},
+        )
+        references.append((distance(refined.x), refined.x))
+    expected_residual, expected_parameter = min(references)
+
+    actual_parameter, actual_residual = _project_endpoint(target, branch)
+
+    assert actual_parameter == pytest.approx(expected_parameter, abs=2e-7)
+    assert actual_residual == pytest.approx(expected_residual, abs=2e-10)
+
+
 def test_nonterminal_plait_join_is_derived_from_branch_and_bridge_lengths(smooth_ternary_inputs):
     from dataclasses import replace
     from math import hypot
 
+    from scipy.integrate import quad
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,
         build_equilibrium_system,
@@ -306,8 +397,20 @@ def test_nonterminal_plait_join_is_derived_from_branch_and_bridge_lengths(smooth
         terminal = model._branch_composition(branch, terminal_parameter)
         p_terminal = ternary_to_cartesian(terminal)
         p_plait = ternary_to_cartesian(plait)
-        branch_length = model._branch_arc_length(
-            branch, float(model._branch_parameters[branch](1.0)), terminal_parameter
+        curve = model._branches[branch]
+        start_parameter = float(model._branch_parameters[branch](1.0))
+
+        def cartesian_speed(parameter):
+            a_prime = float(curve.first.derivative()(parameter))
+            b_prime = float(curve.second.derivative()(parameter))
+            return hypot(-0.5 * a_prime - b_prime, (3.0**0.5 / 2.0) * a_prime)
+
+        branch_length, _ = quad(
+            cartesian_speed,
+            min(start_parameter, terminal_parameter),
+            max(start_parameter, terminal_parameter),
+            epsabs=1e-12,
+            epsrel=1e-10,
         )
         bridge_length = hypot(p_plait.x - p_terminal.x, p_plait.y - p_terminal.y)
         total_branch_length += branch_length

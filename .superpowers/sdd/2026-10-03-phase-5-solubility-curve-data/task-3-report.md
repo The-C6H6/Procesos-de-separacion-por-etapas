@@ -177,3 +177,41 @@ uv run pytest tests/features/hunter_nash/domain tests/features/hunter_nash/appli
 The isolated academic test took **6.51 seconds** and still has the unchanged expected/actual mismatch (`462.008086` vs `462.5529451168801`); it remains deferred to Task 6 and was not xfailed, omitted, or repinned.
 
 The final broad run completed with **224 passed, 1 failed** in 203.11 seconds. The only failure is the same deferred academic pinned-value assertion (`462.008086` expected vs `462.5529451168801` obtained).
+
+## Fix round 4
+
+### Red evidence
+
+The join regression now computes branch arc length independently in the Cartesian ternary metric. Before the implementation change it failed with a normalized join fraction of `0.6994670071` versus the independently integrated Cartesian expectation `0.6371588141`. New root-projection regressions also exercise a solver-generated multiplicity-five endpoint root, a small ill-conditioned near-multiple root, and an integrated difficult-cubic projection against a dense-bracketed high-precision reference; these do not monkeypatch the polynomial root solver.
+
+### Changes
+
+- `_branch_arc_length()` now integrates `hypot(-0.5*a' - b', sqrt(3)*a'/2)`, matching the exact Cartesian transform `x = 1 - a/2 - b`, `y = sqrt(3)*a/2`.
+- The join test derives expected length directly from branch PCHIP derivatives and the Cartesian transform, then integrates with SciPy independently of `_branch_arc_length()`.
+- Added solver-generated repeated/near-multiple root coverage and an integrated endpoint projection test against a high-precision reference. No fixed production sampling grid or additional root guard was needed.
+
+### Verification
+
+Focused regression selection: **5 passed**.
+
+Focal domain/application command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain/test_binodal_ordering.py tests/features/hunter_nash/domain/test_ordering.py tests/features/hunter_nash/domain/test_equilibrium.py tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-task3-fix4
+```
+
+Result: **100 passed** in 142.24 seconds.
+
+Broad domain/application command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-task3-fix4-broad
+```
+
+Result: **227 passed, 1 failed** in 193.43 seconds. The only failure remains the deferred academic pinned-value mismatch: expected `462.008086`, obtained `462.5529451168801` in `test_part3_integer_cascade_is_reconciled_before_flow_reconstruction`.
+
+### Concerns
+
+- The academic pinned expectation remains deferred to Task 6; this change does not alter or repin it.
+
+Commit message: `fix: use cartesian binodal arc length`.
