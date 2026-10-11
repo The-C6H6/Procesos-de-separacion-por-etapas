@@ -144,3 +144,36 @@ The academic case initially took **614.97 s**. A 15-second faulthandler snapshot
 ### Concerns
 
 - The existing academic pinned expectation is intentionally still the only known broad-suite failure and remains assigned to Task 6.
+
+## Fix round 3
+
+### Red evidence
+
+Added regressions for geometric join allocation/invariance, deterministic zero-length limits, finite and degenerate projection polynomials (including a repeated and almost-real root), and rejection of a bridge crossing the third opposing chord from the terminal. Before implementation, the targeted run produced **3 failures**: NaN coefficients were not rejected, join allocation was still the scalar `0.25` rule, and the opposing-branch check was not directly exercised through its implementation helper.
+
+### Changes
+
+- Replaced the fixed join fraction with one common split derived from the sum of both Cartesian PCHIP remaining arc lengths and both terminal-to-plait chord lengths. Both branches reach their terminal nodes at the same join and close together. A zero-total-length path deterministically assigns the join to closure; zero branch/bridge lengths take their natural limiting fractions.
+- Projection now rejects non-finite input/transformed polynomial coefficients and deduplicates close roots with the centralized interval tolerance. The exhaustive degree-five root search remains unchanged; no fixed sampling grid was introduced.
+- Extracted the opposing-branch bridge check and expressed the excluded neighborhood as exactly the final two chords. The new regression crosses the third chord from the terminal and is rejected.
+- The sampled nonincreasing phase-separation guard remains active along with per-branch no-reversal/self-intersection and opposing-branch/bridge-crossing checks.
+
+### Verification
+
+Focused command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain/test_binodal_ordering.py tests/features/hunter_nash/domain/test_ordering.py tests/features/hunter_nash/domain/test_equilibrium.py tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-task3-fix3-final
+```
+
+Final result with the common geometric join: **97 passed** in 152.91 seconds. An intermediate per-branch join experiment also passed 97/97 before the final ruling changed the join formula; the final run above is authoritative.
+
+Broad command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-broad-fix3-final
+```
+
+The isolated academic test took **6.51 seconds** and still has the unchanged expected/actual mismatch (`462.008086` vs `462.5529451168801`); it remains deferred to Task 6 and was not xfailed, omitted, or repinned.
+
+The final broad run completed with **224 passed, 1 failed** in 203.11 seconds. The only failure is the same deferred academic pinned-value assertion (`462.008086` expected vs `462.5529451168801` obtained).

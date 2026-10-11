@@ -7,6 +7,7 @@ from numbers import Real
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
+from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from destilacion_playstore.core.exceptions import TernaryEquilibriumError, TernaryGeometryError
@@ -83,6 +84,32 @@ def _segments_cross(a, b, c, d) -> bool:
     )
 
 
+def _closure_crosses_opposite_branch(
+    bridge_segments: tuple[tuple[tuple[float, float], tuple[float, float]], ...],
+    other_path: tuple[tuple[float, float], ...],
+) -> bool:
+    """Check a plait bridge against the opposing branch except its two adjacent chords."""
+    other_chords = tuple(zip(other_path, other_path[1:]))
+    nonadjacent_chords = other_chords[:-2]
+    return any(
+        _segments_cross(*bridge, *chord)
+        for bridge in bridge_segments
+        for chord in nonadjacent_chords
+    )
+
+
+def _branch_join_fraction(branch_length: float, bridge_length: float) -> float:
+    if (
+        not isfinite(branch_length)
+        or not isfinite(bridge_length)
+        or branch_length < 0.0
+        or bridge_length < 0.0
+    ):
+        raise TernaryEquilibriumError("Plait continuation lengths must be finite and nonnegative")
+    total_length = branch_length + bridge_length
+    return branch_length / total_length if total_length > COORDINATE_TOL else 1.0
+
+
 def _as_composition(values: tuple[float, float, float]) -> TernaryComposition:
     clipped = tuple(0.0 if -COMPOSITION_TOL <= x < 0 else x for x in values)
     if any(x < 0 or x > 1 for x in clipped) or abs(sum(clipped) - 1.0) > COMPOSITION_TOL:
@@ -134,6 +161,19 @@ def _projection_stationary_roots(
     width: float,
 ) -> tuple[float, ...]:
     """Find all in-interval stationary points of squared Cartesian distance to a cubic."""
+    first_descending = np.asarray(first_descending, dtype=float)
+    second_descending = np.asarray(second_descending, dtype=float)
+    if (
+        first_descending.ndim != 1
+        or second_descending.ndim != 1
+        or len(first_descending) != 4
+        or len(second_descending) != 4
+        or not np.all(np.isfinite(first_descending))
+        or not np.all(np.isfinite(second_descending))
+        or not all(isfinite(value) for value in (*target, width))
+        or width <= 0.0
+    ):
+        raise TernaryEquilibriumError("Endpoint-projection polynomial coefficients must be finite")
     # Ternary Cartesian coordinates are x = 1 - a/2 - b and y = sqrt(3)*a/2.
     x = -0.5 * np.asarray(first_descending, dtype=float) - np.asarray(second_descending, dtype=float)
     x[-1] += 1.0 - target[0]
@@ -145,6 +185,8 @@ def _projection_stationary_roots(
         np.polynomial.polynomial.polymul(x, np.polynomial.polynomial.polyder(x)),
         np.polynomial.polynomial.polymul(y, np.polynomial.polynomial.polyder(y)),
     )
+    if not np.all(np.isfinite(derivative)):
+        raise TernaryEquilibriumError("Endpoint-projection polynomial coefficients must be finite")
     scale = max(1.0, float(np.max(np.abs(derivative))))
     while len(derivative) > 1 and abs(float(derivative[-1])) <= PROJECTION_POLY_COEFF_TOL * scale:
         derivative = derivative[:-1]
@@ -161,7 +203,11 @@ def _projection_stationary_roots(
             continue
         if -PROJECTION_ROOT_INTERVAL_TOL <= real <= width + PROJECTION_ROOT_INTERVAL_TOL:
             candidates.append(min(width, max(0.0, real)))
-    return tuple(sorted(set(candidates)))
+    deduplicated = []
+    for candidate in sorted(candidates):
+        if not deduplicated or candidate - deduplicated[-1] > PROJECTION_ROOT_INTERVAL_TOL:
+            deduplicated.append(candidate)
+    return tuple(deduplicated)
 
 
 def _project_endpoint(point: TernaryComposition, branch_points: tuple[TernaryComposition, ...]):
@@ -366,17 +412,21 @@ class TernaryEquilibriumModel:
             extract_terminal = system.binodal_ordering_audit.extract_branch_points[-1]
             raffinate_terminal = system.binodal_ordering_audit.raffinate_branch_points[0]
             plait = system.plait_point.composition
-            terminals_match_plait = all(
-                hypot(*tuple(a - b for a, b in zip(terminal.as_tuple(), plait.as_tuple(), strict=True)))
-                <= COORDINATE_TOL
-                for terminal in (extract_terminal, raffinate_terminal)
-            )
+            remaining_length = 0.0
+            bridge_length = 0.0
+            for branch, terminal in (
+                (BinodalBranch.EXTRACT, extract_terminal),
+                (BinodalBranch.RAFFINATE, raffinate_terminal),
+            ):
+                start = float(self._branch_parameters[branch](1.0))
+                terminal_parameter = 1.0 if branch is BinodalBranch.EXTRACT else 0.0
+                remaining_length += self._branch_arc_length(branch, start, terminal_parameter)
+                terminal_xy, plait_xy = _xy(terminal), _xy(plait)
+                bridge_length += hypot(plait_xy[0] - terminal_xy[0], plait_xy[1] - terminal_xy[1])
+            fraction = _branch_join_fraction(remaining_length, bridge_length)
             self._plait_branch_join_parameter = (
-                self._plait_closure_parameter
-                if terminals_match_plait
-                else self._plait_closure_parameter - 0.25 * (
-                    self._plait_closure_parameter - self.parameter_values[-1]
-                )
+                self.parameter_values[-1]
+                + fraction * (self._plait_closure_parameter - self.parameter_values[-1])
             )
         parameters = np.linspace(0.0, 1.0, INTERPOLATION_VALIDATION_SAMPLES)
         sampled = {
@@ -414,10 +464,7 @@ class TernaryEquilibriumModel:
                     )
                 closure_paths[branch] = self._continuation_path(branch, self._plait_closure_parameter)
             phase_separations = tuple(
-                hypot(
-                    extract[0] - raffinate[0],
-                    extract[1] - raffinate[1],
-                )
+                hypot(extract[0] - raffinate[0], extract[1] - raffinate[1])
                 for extract, raffinate in zip(
                     closure_paths[BinodalBranch.EXTRACT],
                     closure_paths[BinodalBranch.RAFFINATE],
@@ -452,11 +499,7 @@ class TernaryEquilibriumModel:
                 other = BinodalBranch.RAFFINATE if branch is BinodalBranch.EXTRACT else BinodalBranch.EXTRACT
                 other_path = self._base_branch_paths[other]
                 # Exclude the final two base chords: the branch and its plait bridge share this neighborhood.
-                if any(
-                    _segments_cross(*segment, other_path[index], other_path[index + 1])
-                    for segment in bridge_segments[branch]
-                    for index in range(max(0, len(other_path) - 3))
-                ):
+                if _closure_crosses_opposite_branch(bridge_segments[branch], other_path):
                     raise TernaryEquilibriumError("A plait closure crosses the opposite solubility branch")
             extract_start = closure_paths[BinodalBranch.EXTRACT][-1]
             raffinate_start = closure_paths[BinodalBranch.RAFFINATE][-1]
@@ -524,12 +567,23 @@ class TernaryEquilibriumModel:
         a, b = float(curve.first(parameter)), float(curve.second(parameter))
         return _as_composition((a, b, 1.0 - a - b))
 
+    def _branch_arc_length(self, branch: BinodalBranch, start: float, end: float) -> float:
+        curve = self._branches[branch]
+
+        def speed(parameter: float) -> float:
+            return hypot(float(curve.first.derivative()(parameter)), float(curve.second.derivative()(parameter)))
+
+        length, _ = quad(speed, min(start, end), max(start, end), epsabs=1e-12, epsrel=1e-10)
+        return float(length)
+
     def _plait_continuation_composition(
         self, branch: BinodalBranch, parameter: float
     ) -> TernaryComposition:
         start_parameter = float(self._branch_parameters[branch](1.0))
         terminal_parameter = 1.0 if branch is BinodalBranch.EXTRACT else 0.0
         join_parameter = self._plait_branch_join_parameter
+        if join_parameter is None:
+            raise TernaryEquilibriumError("Plait continuation join is unavailable")
         if parameter <= join_parameter or join_parameter >= self._plait_closure_parameter - ROOT_PARAMETER_SNAP_TOL:
             fraction = (parameter - 1.0) / (join_parameter - 1.0)
             branch_parameter = start_parameter + fraction * (terminal_parameter - start_parameter)

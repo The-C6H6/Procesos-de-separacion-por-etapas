@@ -121,8 +121,8 @@ def test_nonterminal_plait_is_continuous_at_join_and_exact_closure(smooth_ternar
     join = model._plait_branch_join_parameter
     closure = model._plait_closure_parameter
     assert join is not None and closure is not None
-    assert join < closure
     for branch in BinodalBranch:
+        assert join < closure
         left_join = model.composition_at_parameter(branch, join - 1e-8)
         right_join = model.composition_at_parameter(branch, join + 1e-8)
         assert left_join.as_tuple() == pytest.approx(right_join.as_tuple(), abs=2e-6)
@@ -242,6 +242,106 @@ def test_projection_polynomial_finds_narrow_cubic_distance_minima():
     )
 
     assert any(parameter == pytest.approx(roots[0], abs=1e-8) for parameter in candidates)
+
+
+def test_projection_stationary_roots_handles_degenerate_repeated_and_near_real_roots(monkeypatch):
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain import equilibrium
+
+    assert equilibrium._projection_stationary_roots(np.zeros(4), np.zeros(4), (1.0, 0.0), 1.0) == ()
+    repeated = equilibrium._projection_stationary_roots(
+        np.array([0.0, 1.0, 0.0, 0.0]), np.zeros(4), (1.0, 0.0), 1.0
+    )
+    assert repeated == pytest.approx((0.0,), abs=1e-8)
+
+    monkeypatch.setattr(
+        equilibrium.np.polynomial.polynomial,
+        "polyroots",
+        lambda _: np.array([0.4 + 0.5j * equilibrium.PROJECTION_ROOT_IMAG_TOL,
+                            0.4 + 0.1j * equilibrium.PROJECTION_ROOT_IMAG_TOL,
+                            0.8 + 10j * equilibrium.PROJECTION_ROOT_IMAG_TOL]),
+    )
+    nearly_real = equilibrium._projection_stationary_roots(
+        np.array([1.0, 2.0, 1.0, 1.0]), np.zeros(4), (0.5, 0.2), 1.0
+    )
+    assert len(nearly_real) == 1
+    assert nearly_real[0] == pytest.approx(0.4)
+
+    with pytest.raises(TernaryEquilibriumError, match="finite"):
+        equilibrium._projection_stationary_roots(
+            np.array([np.nan, 0.0, 0.0, 0.0]), np.zeros(4), (0.5, 0.2), 1.0
+        )
+
+
+def test_nonterminal_plait_join_is_derived_from_branch_and_bridge_lengths(smooth_ternary_inputs):
+    from dataclasses import replace
+    from math import hypot
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.geometry import (
+        cartesian_to_ternary,
+        ternary_to_cartesian,
+    )
+
+    inputs = _converging_inputs(smooth_ternary_inputs)
+    audit = build_equilibrium_system(inputs).binodal_ordering_audit
+    extract_terminal = ternary_to_cartesian(audit.extract_branch_points[-1])
+    raffinate_terminal = ternary_to_cartesian(audit.raffinate_branch_points[0])
+    plait = cartesian_to_ternary(CartesianPoint(
+        (extract_terminal.x + raffinate_terminal.x) / 2,
+        (extract_terminal.y + raffinate_terminal.y) / 2,
+    ))
+    inputs = replace(inputs, explicit_plait_point=plait,
+                     solubility_points=tuple(p for line in inputs.tie_lines for p in (line.extract, line.raffinate)))
+    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
+    closure = model._plait_closure_parameter
+    join = model._plait_branch_join_parameter
+    total_branch_length = 0.0
+    total_bridge_length = 0.0
+    for branch in BinodalBranch:
+        terminal_parameter = 1.0 if branch is BinodalBranch.EXTRACT else 0.0
+        terminal = model._branch_composition(branch, terminal_parameter)
+        p_terminal = ternary_to_cartesian(terminal)
+        p_plait = ternary_to_cartesian(plait)
+        branch_length = model._branch_arc_length(
+            branch, float(model._branch_parameters[branch](1.0)), terminal_parameter
+        )
+        bridge_length = hypot(p_plait.x - p_terminal.x, p_plait.y - p_terminal.y)
+        total_branch_length += branch_length
+        total_bridge_length += bridge_length
+    expected_fraction = total_branch_length / (total_branch_length + total_bridge_length)
+    assert join is not None and closure is not None
+    assert (join - 1.0) / (closure - 1.0) == pytest.approx(expected_fraction, abs=1e-8)
+    shuffled = replace(
+        inputs,
+        solubility_points=tuple(reversed(inputs.solubility_points)),
+        tie_lines=tuple(reversed(inputs.tie_lines)),
+    )
+    shuffled_model = TernaryEquilibriumModel(build_equilibrium_system(shuffled))
+    assert shuffled_model._plait_branch_join_parameter == pytest.approx(join)
+
+
+@pytest.mark.parametrize(
+    "branch_length,bridge_length,expected",
+    [(0.0, 0.0, 1.0), (0.0, 2.0, 0.0), (2.0, 0.0, 1.0)],
+)
+def test_branch_join_fraction_has_deterministic_zero_length_limits(branch_length, bridge_length, expected):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _branch_join_fraction
+
+    assert _branch_join_fraction(branch_length, bridge_length) == expected
+
+
+def test_closure_opposite_branch_check_includes_third_chord_from_terminal():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        _closure_crosses_opposite_branch,
+    )
+
+    path = ((0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 0.0), (5.0, 0.0))
+    bridge = (((2.5, -1.0), (2.5, 1.0)),)
+    assert _closure_crosses_opposite_branch(bridge, path)
 
 
 def test_shuffled_solubility_and_tie_lines_preserve_integrated_result(smooth_ternary_inputs):
