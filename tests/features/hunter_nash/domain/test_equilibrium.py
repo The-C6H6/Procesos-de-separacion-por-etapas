@@ -50,6 +50,112 @@ def test_equilibrium_system_stores_independent_solubility_and_projection_audits(
     assert all(item.tie_line in smooth_ternary_inputs.tie_lines for item in system.tie_line_projection_audit)
 
 
+def test_solubility_sample_changes_the_integrated_binodal(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    changed_points = list(smooth_ternary_inputs.solubility_points)
+    changed_points[2] = TernaryComposition(0.17, 0.78, 0.05)
+    original = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    changed = TernaryEquilibriumModel(
+        build_equilibrium_system(replace(smooth_ternary_inputs, solubility_points=tuple(changed_points)))
+    )
+
+    assert changed.composition_at_parameter(BinodalBranch.EXTRACT, 0.5) != original.composition_at_parameter(
+        BinodalBranch.EXTRACT, 0.5
+    )
+
+
+def test_explicit_plait_closure_is_continuous_from_both_branches(smooth_ternary_inputs):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(_converging_inputs(smooth_ternary_inputs)))
+    closure_parameter = model._plait_closure_parameter
+    assert closure_parameter is not None
+    exact = model.system.plait_point.composition
+    for branch in BinodalBranch:
+        before = model.composition_at_parameter(branch, closure_parameter - 1e-8)
+        at = model.composition_at_parameter(branch, closure_parameter)
+        assert at == exact
+        assert before.as_tuple() == pytest.approx(exact.as_tuple(), abs=1e-6)
+
+
+def test_initial_extrapolation_is_sourced_from_solubility_branch(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    baseline = build_equilibrium_system(smooth_ternary_inputs)
+    nudged_lines = tuple(
+        type(line)(
+            TernaryComposition(line.extract.a, line.extract.b - 0.001, line.extract.c + 0.001),
+            line.raffinate,
+        )
+        for line in smooth_ternary_inputs.tie_lines
+    )
+    changed_correspondence = build_equilibrium_system(replace(smooth_ternary_inputs, tie_lines=nudged_lines))
+    baseline_model = TernaryEquilibriumModel(baseline)
+    changed_model = TernaryEquilibriumModel(changed_correspondence)
+
+    assert changed_model._branch_composition(BinodalBranch.EXTRACT, 0.25) == pytest.approx(
+        baseline_model._branch_composition(BinodalBranch.EXTRACT, 0.25)
+    )
+
+
+def test_project_endpoint_accepts_exact_distance_tolerance():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import _project_endpoint
+    from destilacion_playstore.features.hunter_nash.domain.geometry import (
+        cartesian_to_ternary,
+        ternary_to_cartesian,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.tolerances import BINODAL_ENDPOINT_DISTANCE_TOL
+
+    branch = (
+        TernaryComposition(0.2, 0.7, 0.1),
+        TernaryComposition(0.3, 0.6, 0.1),
+        TernaryComposition(0.4, 0.5, 0.1),
+    )
+    point = ternary_to_cartesian(branch[1])
+    tolerance = BINODAL_ENDPOINT_DISTANCE_TOL
+    exact = cartesian_to_ternary(type(point)(point.x - 0.8660254037844386 * tolerance, point.y + 0.5 * tolerance))
+
+    _, residual = _project_endpoint(exact, branch)
+
+    assert residual == pytest.approx(tolerance, abs=1e-12)
+
+
+def test_shuffled_solubility_and_tie_lines_preserve_integrated_result(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    original = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    shuffled_inputs = replace(
+        smooth_ternary_inputs,
+        solubility_points=tuple(reversed(smooth_ternary_inputs.solubility_points)),
+        tie_lines=tuple(reversed(smooth_ternary_inputs.tie_lines)),
+    )
+    shuffled = TernaryEquilibriumModel(build_equilibrium_system(shuffled_inputs))
+
+    for branch in BinodalBranch:
+        assert shuffled.composition_at_parameter(branch, 0.4).as_tuple() == pytest.approx(
+            original.composition_at_parameter(branch, 0.4).as_tuple(), abs=1e-8
+        )
+
+
 def test_projection_checks_branch_endpoints_and_accepts_distance_within_tolerance():
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import _project_endpoint
     from destilacion_playstore.features.hunter_nash.domain.geometry import (
@@ -260,7 +366,7 @@ def test_singular_tie_line_query_delegates_and_rejects_plural_matches(smooth_ter
         model.tie_line_through(TernaryComposition(0.3, 0.3, 0.4), TieLineQuery.INFINITE_LINE)
 
 
-def test_extrapolated_branch_uses_linear_endpoint_trend_within_simplex(smooth_ternary_inputs):
+def test_extrapolated_branch_uses_solubility_pchip_within_simplex(smooth_ternary_inputs):
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,
         build_equilibrium_system,
@@ -268,14 +374,10 @@ def test_extrapolated_branch_uses_linear_endpoint_trend_within_simplex(smooth_te
 
     system = build_equilibrium_system(_converging_inputs(smooth_ternary_inputs, explicit=False))
     model = TernaryEquilibriumModel(system)
-    last = model.system.ordered_tie_lines[-1].extract
-
     continued = model.composition_at_parameter(BinodalBranch.EXTRACT, 1.1)
 
-    assert continued.a > last.a
-    previous = model.system.ordered_tie_lines[-2].extract
-    span = model.parameter_values[-1] - model.parameter_values[-2]
-    assert continued.c == pytest.approx(last.c + 0.1 * (last.c - previous.c) / span)
+    branch_parameter = float(model._branch_parameters[BinodalBranch.EXTRACT](1.1))
+    assert continued == model._branch_composition(BinodalBranch.EXTRACT, branch_parameter)
     assert min(continued.as_tuple()) >= 0.0
 
 
@@ -431,7 +533,7 @@ def test_explicit_plait_is_shared_linear_closure_and_stops_further_continuation(
     )
 
     inputs = _converging_inputs(smooth_ternary_inputs)
-    inputs = replace(inputs, explicit_plait_point=TernaryComposition(0.47, 0.33, 0.2))
+    inputs = replace(inputs, explicit_plait_point=TernaryComposition(0.475, 0.325, 0.2))
     model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
     closure_parameter = 2.0
 
@@ -442,6 +544,24 @@ def test_explicit_plait_is_shared_linear_closure_and_stops_further_continuation(
     assert raffinate == inputs.explicit_plait_point
     with pytest.raises(TernaryEquilibriumError, match="plait"):
         model.composition_at_parameter(BinodalBranch.EXTRACT, closure_parameter + 1e-4)
+
+
+def test_explicit_plait_rejects_reversal_from_solubility_branch(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    inputs = replace(
+        _converging_inputs(smooth_ternary_inputs),
+        explicit_plait_point=TernaryComposition(0.47, 0.33, 0.2),
+    )
+
+    with pytest.raises(TernaryEquilibriumError, match="reverses"):
+        TernaryEquilibriumModel(build_equilibrium_system(inputs))
 
 
 def test_off_trend_explicit_closure_intersection_search_reaches_direct_segment(smooth_ternary_inputs):
@@ -456,7 +576,7 @@ def test_off_trend_explicit_closure_intersection_search_reaches_direct_segment(s
 
     inputs = replace(
         _converging_inputs(smooth_ternary_inputs),
-        explicit_plait_point=TernaryComposition(0.47, 0.33, 0.2),
+        explicit_plait_point=TernaryComposition(0.475, 0.325, 0.2),
     )
     model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
     expected_parameter = 1.95

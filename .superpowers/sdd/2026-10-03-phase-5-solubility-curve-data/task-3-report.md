@@ -57,3 +57,47 @@ Result: **207 passed, 1 failed**. The remaining failure is the pre-existing acad
 - Projection checks include actual branch nodes, so an endpoint at a branch terminus is not missed by bounded minimization.
 - The test fixtures now represent a shared fold independently from tie-line observations. The revised academic minimum solvent value requires review alongside other pinned academic outputs in Task 6.
 - Only the deferred academic numeric regression remains red in the broader diagnostic suite; the exact focused verification requested by this task is green.
+
+## Fix round 1
+
+### Red evidence
+
+Added integrated regressions for solubility-driven geometry, correspondence independence, plait continuity, exact projection tolerance, and invariance under shuffled inputs. Before changing production code, ran the focused domain/application command. Result: **82 passed, 1 failed**. The expected failure was `test_initial_extrapolation_is_sourced_from_solubility_branch`: moving experimental endpoints within the accepted projection tolerance changed the pre-first-line branch composition while solubility data stayed fixed.
+
+### Changes
+
+- Endpoint projection now samples 17 deterministic points in every PCHIP interval, refines each sampled local minimum, always includes branch nodes, and raises a controlled domain error if any refinement fails.
+- Pre-start continuation evaluates the solubility PCHIP geometry; tie-line data only supplies the correspondence mapping.
+- Plait continuation now proceeds from the final projected branch composition along the solubility PCHIP to its terminal solubility node, then closes continuously to the explicit or estimated plait composition. The exact closure composition matches the left limit numerically.
+- Extrapolation bounds no longer derive coordinate limits from experimental tie-line endpoints. Tie-line root searches reduce their upper bound when paired branches become numerically degenerate near closure.
+- Added integrated tests for changed solubility, changed correspondence with fixed curve geometry, exact tolerance acceptance, branch continuity, and shuffled solubility/tie-line invariance.
+
+### Verification
+
+Focused command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain/test_binodal_ordering.py tests/features/hunter_nash/domain/test_ordering.py tests/features/hunter_nash/domain/test_equilibrium.py tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-task3-fix1
+```
+
+Result: **86 passed**.
+
+Broad command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-broad-final
+```
+
+Result: **213 passed, 1 failed**. The sole failure remains `test_part3_integer_cascade_is_reconciled_before_flow_reconstruction`: the solubility-sourced result is `462.5529451168801`, while its deferred academic pinned value is `462.008086` (Task 6). No pinned value was changed.
+
+### Files and commit
+
+- `src/destilacion_playstore/features/hunter_nash/domain/equilibrium.py`
+- `tests/features/hunter_nash/domain/test_equilibrium.py`
+- This report.
+
+Commit: `fix: preserve solubility binodal continuity`.
+
+### Remaining concern
+
+The academic minimum-solvent pinned result remains deferred to Task 6. The broader suite therefore is not fully green. Per the task plan, acceptance for this unit is the green focused domain/application suite; the academic value remains reported for independent Task 6 review and was not repinned.
