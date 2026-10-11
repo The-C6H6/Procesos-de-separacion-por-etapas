@@ -101,3 +101,46 @@ Commit: `fix: preserve solubility binodal continuity`.
 ### Remaining concern
 
 The academic minimum-solvent pinned result remains deferred to Task 6. The broader suite therefore is not fully green. Per the task plan, acceptance for this unit is the green focused domain/application suite; the academic value remains reported for independent Task 6 review and was not repinned.
+
+## Fix round 2
+
+### Red evidence
+
+Added regressions for a nonterminal plait with continuity across the intermediate join and exact closure, active initial-continuation validation, closure crossing against nonadjacent branch geometry, and a narrow cubic projection minimum. Against the pre-fix round-2 code, the initial guard and plait tests failed because those routes were not validated; the projection test could not use an exhaustive stationary-point solver.
+
+### Changes
+
+- Endpoint projection now minimizes the squared Cartesian distance globally on each PCHIP interval by forming its degree-at-most-five stationary polynomial, retaining in-range real roots with centralized tolerances, and checking all roots and interval endpoints. Polynomial solve failures raise `TernaryEquilibriumError`.
+- Initial continuation now validates monotone mapped branch progress; when it actually extrapolates beyond the PCHIP domain it also checks its path against nonadjacent solubility geometry. `_extrapolation_lower()` continues to probe through this same active validation.
+- Plait closure validation checks each branch path for self-intersection, each bridge against nonadjacent segments of the opposite solubility branch, bridge/bridge overlap, and nonincreasing phase separation. Exact closure is validated at the closure parameter, including calls snapped from its left neighborhood.
+- The nonterminal-plait fixture removes the shared terminal sample so that it exercises the intermediate branch-to-bridge join rather than a plait already present at the branch endpoint.
+
+### Verification
+
+Focal command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain/test_binodal_ordering.py tests/features/hunter_nash/domain/test_ordering.py tests/features/hunter_nash/domain/test_equilibrium.py tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-task3-fix2
+```
+
+An initial run exposed a missing test import (**90 passed, 1 failed**, `NameError: TernaryEquilibriumError` in `test_initial_continuation_uses_active_no_reversal_validation`). After restoring it and applying the final validation-bound cache, the focal command completed: **91 passed** in 131.36 seconds.
+
+Broad command:
+
+```text
+uv run pytest tests/features/hunter_nash/domain tests/features/hunter_nash/application/test_use_cases.py -q -p no:cacheprovider --basetemp=.tmp/pytest-phase5-broad-fix2
+```
+
+The known deferred academic mismatch remains unchanged: `test_part3_integer_cascade_is_reconciled_before_flow_reconstruction` expects `462.008086`, while the approved solubility-sourced result is `462.5529451168801`. This is reserved for Task 6; it is not xfailed, omitted, or repinned.
+
+Final broad result after the closure tolerance and validation caching changes: **218 passed, 1 failed** in 182.58 seconds. The only failure is exactly `test_part3_integer_cascade_is_reconciled_before_flow_reconstruction`, with actual `462.5529451168801` versus pinned `462.008086`.
+
+The first broad diagnostic run reached **218 passed, 1 failed** because a zero-length closure at a plait coincident with the terminal node was classified as collinear overlap; the check now requires nonzero vectors and uses a scale-aware angular tolerance. The academic test then completed and reached only its unchanged pinned-value assertion.
+
+### Performance profile
+
+The academic case initially took **614.97 s**. A 15-second faulthandler snapshot localized the hot path to `_roots → _extrapolation_lower → _composition → _continues_before_start`; a second snapshot showed repeated `_segments_cross` checks from `branch_intersections → brentq → _line_residual → _composition`. Endpoint bounds are now cached per branch, and continuations inside the validated lower-bound interval reuse that validation certificate while still entering the guard. The isolated academic test then completed in **5.30 s**, reaching only the deferred value mismatch (`462.5529451168801` vs `462.008086`).
+
+### Concerns
+
+- The existing academic pinned expectation is intentionally still the only known broad-suite failure and remains assigned to Task 6.

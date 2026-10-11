@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 from destilacion_playstore.features.hunter_nash.domain.models import (
     BinodalBranch,
@@ -87,6 +88,95 @@ def test_explicit_plait_closure_is_continuous_from_both_branches(smooth_ternary_
         assert before.as_tuple() == pytest.approx(exact.as_tuple(), abs=1e-6)
 
 
+def test_nonterminal_plait_is_continuous_at_join_and_exact_closure(smooth_ternary_inputs):
+    from dataclasses import replace
+
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.geometry import ternary_to_cartesian
+
+    inputs = _converging_inputs(smooth_ternary_inputs)
+    system = build_equilibrium_system(inputs)
+    audit = system.binodal_ordering_audit
+    extract = audit.extract_branch_points
+    raffinate = audit.raffinate_branch_points
+    e_terminal = ternary_to_cartesian(extract[-1])
+    r_terminal = ternary_to_cartesian(raffinate[0])
+    from destilacion_playstore.features.hunter_nash.domain.geometry import cartesian_to_ternary
+
+    plait = cartesian_to_ternary(type(e_terminal)(
+        (e_terminal.x + r_terminal.x) / 2,
+        (e_terminal.y + r_terminal.y) / 2,
+    ))
+    inputs = replace(
+        inputs,
+        explicit_plait_point=plait,
+        solubility_points=tuple(
+            point for line in inputs.tie_lines for point in (line.extract, line.raffinate)
+        ),
+    )
+    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
+    join = model._plait_branch_join_parameter
+    closure = model._plait_closure_parameter
+    assert join is not None and closure is not None
+    assert join < closure
+    for branch in BinodalBranch:
+        left_join = model.composition_at_parameter(branch, join - 1e-8)
+        right_join = model.composition_at_parameter(branch, join + 1e-8)
+        assert left_join.as_tuple() == pytest.approx(right_join.as_tuple(), abs=2e-6)
+        left_closure = model.composition_at_parameter(branch, closure - 1e-8)
+        assert left_closure.as_tuple() == pytest.approx(plait.as_tuple(), abs=2e-6)
+        assert model.composition_at_parameter(branch, closure) == plait
+
+
+def test_initial_continuation_uses_active_no_reversal_validation(smooth_ternary_inputs, monkeypatch):
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    monkeypatch.setattr(model, "_continues_before_start", lambda *args, **kwargs: False)
+
+    with pytest.raises(TernaryEquilibriumError, match="reverses or self-intersects"):
+        model.composition_at_parameter(BinodalBranch.EXTRACT, -0.1)
+
+
+def test_plait_closure_uses_active_crossing_validation(smooth_ternary_inputs, monkeypatch):
+    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(_converging_inputs(smooth_ternary_inputs)))
+    monkeypatch.setattr(model, "_continues_without_reversal", lambda *args, **kwargs: False)
+
+    with pytest.raises(TernaryEquilibriumError, match="reverses or self-intersects"):
+        model.composition_at_parameter(BinodalBranch.EXTRACT, 1.1)
+
+
+def test_closure_rejects_a_path_crossing_nonadjacent_solubility_segments(
+    smooth_ternary_inputs, monkeypatch
+):
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        TernaryEquilibriumModel,
+        build_equilibrium_system,
+    )
+    from destilacion_playstore.features.hunter_nash.domain.geometry import cartesian_to_ternary
+
+    model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
+    path = model._base_branch_paths[BinodalBranch.EXTRACT]
+    injected = (path[-1], path[len(path) // 2], path[0])
+    monkeypatch.setattr(model, "_continuation_path", lambda branch, parameter: injected)
+    end = cartesian_to_ternary(CartesianPoint(*injected[-1]))
+
+    assert not model._continues_without_reversal(BinodalBranch.EXTRACT, end, 1.1)
+
+
 def test_initial_extrapolation_is_sourced_from_solubility_branch(smooth_ternary_inputs):
     from dataclasses import replace
 
@@ -132,6 +222,26 @@ def test_project_endpoint_accepts_exact_distance_tolerance():
     _, residual = _project_endpoint(exact, branch)
 
     assert residual == pytest.approx(tolerance, abs=1e-12)
+
+
+def test_projection_polynomial_finds_narrow_cubic_distance_minima():
+    from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+        _projection_stationary_roots,
+    )
+
+    roots = (0.12345, 0.124, 0.7)
+    coefficients = np.polynomial.polynomial.polyfromroots(roots)
+    first_descending = np.array(coefficients[::-1])
+    second_descending = np.array([0.0, 0.0, 0.0, 0.25])
+
+    candidates = _projection_stationary_roots(
+        first_descending,
+        second_descending,
+        target=(0.75, 0.0),
+        width=1.0,
+    )
+
+    assert any(parameter == pytest.approx(roots[0], abs=1e-8) for parameter in candidates)
 
 
 def test_shuffled_solubility_and_tie_lines_preserve_integrated_result(smooth_ternary_inputs):
@@ -546,10 +656,9 @@ def test_explicit_plait_is_shared_linear_closure_and_stops_further_continuation(
         model.composition_at_parameter(BinodalBranch.EXTRACT, closure_parameter + 1e-4)
 
 
-def test_explicit_plait_rejects_reversal_from_solubility_branch(smooth_ternary_inputs):
+def test_explicit_plait_closure_reaches_nonterminal_plait(smooth_ternary_inputs):
     from dataclasses import replace
 
-    from destilacion_playstore.core.exceptions import TernaryEquilibriumError
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,
         build_equilibrium_system,
@@ -559,9 +668,9 @@ def test_explicit_plait_rejects_reversal_from_solubility_branch(smooth_ternary_i
         _converging_inputs(smooth_ternary_inputs),
         explicit_plait_point=TernaryComposition(0.47, 0.33, 0.2),
     )
+    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
 
-    with pytest.raises(TernaryEquilibriumError, match="reverses"):
-        TernaryEquilibriumModel(build_equilibrium_system(inputs))
+    assert model.composition_at_parameter(BinodalBranch.EXTRACT, model._plait_closure_parameter) == inputs.explicit_plait_point
 
 
 def test_off_trend_explicit_closure_intersection_search_reaches_direct_segment(smooth_ternary_inputs):
