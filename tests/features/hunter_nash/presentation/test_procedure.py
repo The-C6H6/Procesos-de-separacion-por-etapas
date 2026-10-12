@@ -205,3 +205,26 @@ def test_procedure_separates_solubility_curve_and_original_tie_line_audits(smoot
     assert str(binodal.split_index) in procedure
     assert f"{projection.extract_residual:.6g}" in procedure
     assert f"{projection.raffinate_residual:.6g}" in procedure
+
+
+def test_projection_audit_rows_keep_original_indices_after_tie_line_reordering(
+    smooth_ternary_inputs,
+):
+    shuffled_inputs = replace(
+        smooth_ternary_inputs,
+        tie_lines=tuple(reversed(smooth_ternary_inputs.tie_lines)),
+    )
+    system = named_model(shuffled_inputs).system
+    source_indices = system.ordering_audit.source_row_indices
+    assert source_indices != tuple(range(len(shuffled_inputs.tie_lines)))
+
+    procedure = build_procedure(hunter_nash_result(system))
+    for source_index, projection in zip(
+        source_indices, system.tie_line_projection_audit, strict=True
+    ):
+        expected = (
+            f"- Fila {source_index + 1}: parámetros Extracto/Refinado = "
+            f"{projection.extract_parameter:.6g}/{projection.raffinate_parameter:.6g}; "
+            f"residuos = {projection.extract_residual:.6g}/{projection.raffinate_residual:.6g}."
+        )
+        assert expected in procedure

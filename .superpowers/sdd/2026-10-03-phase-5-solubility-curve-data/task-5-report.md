@@ -44,3 +44,11 @@ No se reconstruye equilibrio ni se recalculan proyecciones. El sistema de domini
 ## Commit
 
 `refactor: present independent ternary datasets`
+
+## Seguimiento de revisión
+
+- Las proyecciones se etiquetan con los índices originales de `ordering_audit.source_row_indices`, alineados al orden del audit; si faltan, se resuelve la fila a partir del par original almacenado.
+- Se añadieron pruebas con tie-lines invertidas: atribución de residuos a la fila fuente y aparición exacta una vez por tie-line original en la tabla PDF.
+- Rojo: la nueva prueba de procedimiento falló con la etiqueta geométrica incorrecta; la prueba PDF del orden invertido pasó al verificar filas originales exactamente una vez.
+- Verde focalizado: `36 passed`; presentación e infraestructura: `112 passed`.
+- `git diff --check`: limpio. El renderer PDF sigue ausente, según la limitación visual previamente documentada.

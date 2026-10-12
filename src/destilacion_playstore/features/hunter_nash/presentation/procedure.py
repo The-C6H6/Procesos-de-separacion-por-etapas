@@ -97,9 +97,22 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
 
     if system.tie_line_projection_audit:
         common.append("Auditoría almacenada de proyección de extremos a las ramas:")
-        for index, projection in enumerate(system.tie_line_projection_audit, start=1):
+        source_indices = (
+            system.ordering_audit.source_row_indices
+            or system.ordering_audit.original_to_ordered_indices
+        )
+        if len(source_indices) == len(system.tie_line_projection_audit):
+            projection_rows = zip(
+                source_indices, system.tie_line_projection_audit, strict=True
+            )
+        else:
+            projection_rows = (
+                (inputs.tie_lines.index(projection.tie_line), projection)
+                for projection in system.tie_line_projection_audit
+            )
+        for source_index, projection in projection_rows:
             common.append(
-                f"- Fila {index}: parámetros Extracto/Refinado = "
+                f"- Fila {source_index + 1}: parámetros Extracto/Refinado = "
                 f"{projection.extract_parameter:.6g}/{projection.raffinate_parameter:.6g}; "
                 f"residuos = {projection.extract_residual:.6g}/{projection.raffinate_residual:.6g}."
             )

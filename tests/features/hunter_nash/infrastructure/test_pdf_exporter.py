@@ -217,6 +217,36 @@ def test_pdf_has_independent_solubility_and_tie_line_tables(single_stage_result)
     assert sum(row in lines for row in solubility_rows) == len(single_stage_result.system.inputs.solubility_points)
 
 
+def test_pdf_lists_each_original_tie_line_once_after_solver_reorders_them(
+    single_stage_result,
+):
+    inputs = replace(
+        single_stage_result.system.inputs,
+        tie_lines=tuple(reversed(single_stage_result.system.inputs.tie_lines)),
+    )
+    system = build_equilibrium_system(inputs)
+    assert system.ordered_tie_lines != inputs.tie_lines
+    model = TernaryEquilibriumModel(system)
+    tie = inputs.tie_lines[0]
+    result = solve_single_stage(
+        model,
+        SingleStageInputs(100.0, tie.extract, 100.0, tie.raffinate),
+    )
+
+    lines = _result_lines(result)
+    tie_rows = [
+        "{} | A={:.4f}  B={:.4f}  C={:.4f} | A={:.4f}  B={:.4f}  C={:.4f}".format(
+            index,
+            *tie_line.extract.as_tuple(),
+            *tie_line.raffinate.as_tuple(),
+        )
+        for index, tie_line in enumerate(inputs.tie_lines, start=1)
+    ]
+
+    assert [lines.index(row) for row in tie_rows] == sorted(lines.index(row) for row in tie_rows)
+    assert all(lines.count(row) == 1 for row in tie_rows)
+
+
 def test_chart_procedure_and_pdf_report_consume_only_stored_result(
     monkeypatch, single_stage_result
 ):
