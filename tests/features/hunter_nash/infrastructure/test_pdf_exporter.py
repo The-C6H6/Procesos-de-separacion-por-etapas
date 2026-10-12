@@ -123,7 +123,7 @@ def test_single_stage_pdf_has_common_data_active_result_and_canonical_diagram(si
     assert "Sistema común" in text
     assert "Soluto" in text and "Solvente de extracción" in text
     assert "Datos experimentales" in text
-    assert "Tabla de lineas de reparto experimentales" in text
+    assert "Líneas de reparto experimentales" in text
     assert "Fila | Extracto A/B/C | Refinado A/B/C" in text
     assert "Punto de pliegue" in text
     assert "Origen: experimental" in text
@@ -198,6 +198,52 @@ def test_pdf_summary_does_not_repeat_coincident_target_and_achieved_raffinate(hu
     assert not any(line.startswith("R_N objetivo:") or line.startswith("R_N alcanzado:") for line in lines)
 
 
+def test_pdf_has_independent_solubility_and_tie_line_tables(single_stage_result):
+    lines = _result_lines(single_stage_result)
+    text = "\n".join(lines)
+    solubility_rows = [
+        "{} | {:.4f} | {:.4f} | {:.4f}".format(
+            index, point.a * 100, point.b * 100, point.c * 100
+        )
+        for index, point in enumerate(single_stage_result.system.inputs.solubility_points, start=1)
+    ]
+
+    assert "## Curva de solubilidad experimental" in text
+    assert "## Líneas de reparto experimentales" in text
+    assert "Fila | A % | B % | C %" in text
+    assert "Fila | Extracto A/B/C | Refinado A/B/C" in text
+    for row in solubility_rows:
+        assert lines.count(row) == 1
+    assert sum(row in lines for row in solubility_rows) == len(single_stage_result.system.inputs.solubility_points)
+
+
+def test_chart_procedure_and_pdf_report_consume_only_stored_result(
+    monkeypatch, single_stage_result
+):
+    import destilacion_playstore.features.hunter_nash.domain.equilibrium as equilibrium
+    import destilacion_playstore.features.hunter_nash.domain.hunter_nash as hunter_nash
+    import destilacion_playstore.features.hunter_nash.domain.single_stage as single_stage
+    from destilacion_playstore.features.hunter_nash.presentation.procedure import build_procedure
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("presentation must not rebuild or solve equilibrium")
+
+    monkeypatch.setattr(equilibrium.TernaryEquilibriumModel, "__init__", forbidden)
+    monkeypatch.setattr(single_stage, "solve_single_stage", forbidden)
+    monkeypatch.setattr(hunter_nash, "solve_hunter_nash", forbidden)
+
+    procedure = build_procedure(single_stage_result)
+    chart = build_single_stage_chart_data(
+        single_stage_result,
+        DiagramOptions(show_experimental_points=True, show_tie_lines=True),
+    )
+    report = build_pdf_report(single_stage_result, procedure)
+
+    assert "Curva de solubilidad experimental" in procedure
+    assert chart.experimental_points
+    assert report.chart_data.experimental_points
+
+
 def test_pdf_includes_canonical_warning_for_extrapolated_hunter_nash_stage(
     hunter_nash_result,
 ):
@@ -220,8 +266,9 @@ def test_pdf_rejects_chart_data_for_a_different_mode(single_stage_result):
 
 
 def test_both_modes_write_temporary_pdf_artifacts_with_extractable_procedure(
-    tmp_path, single_stage_result, hunter_nash_result
+    single_stage_result, hunter_nash_result
 ):
+    from pathlib import Path
     import struct
 
     from destilacion_playstore.features.hunter_nash.presentation.chart_renderer import (
@@ -232,8 +279,10 @@ def test_both_modes_write_temporary_pdf_artifacts_with_extractable_procedure(
         build_pdf_report(single_stage_result, build_pdf_procedure(single_stage_result)),
         build_pdf_report(hunter_nash_result, build_pdf_procedure(hunter_nash_result)),
     )
+    artifact_dir = Path(".tmp/pdfs")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
     for report in artifacts:
-        path = tmp_path / f"{report.mode.value}.pdf"
+        path = artifact_dir / f"{report.mode.value}.pdf"
         path.write_bytes(export_pdf(report))
         content = _text(path.read_bytes())
         assert path.read_bytes().startswith(b"%PDF-")

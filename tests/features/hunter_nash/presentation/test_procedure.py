@@ -187,3 +187,21 @@ def test_hunter_nash_procedure_does_not_assign_target_to_e1_or_operating_point(s
     assert f"R_N alcanzado: {achieved}" in procedure
     assert f"R_N objetivo: {target}" in procedure
     assert f"refinado alcanzado: {target}" not in procedure
+
+
+def test_procedure_separates_solubility_curve_and_original_tie_line_audits(smooth_ternary_inputs):
+    model = named_model(smooth_ternary_inputs)
+    result = hunter_nash_result(model.system)
+
+    procedure = build_procedure(result)
+    binodal = result.system.binodal_ordering_audit
+    projection = result.system.tie_line_projection_audit[0]
+
+    assert "## Curva de solubilidad experimental" in procedure
+    assert "## Líneas de reparto experimentales" in procedure
+    assert "Orientación determinista" in procedure
+    assert "split" in procedure.lower() or "división de ramas" in procedure.lower()
+    assert binodal.direction in procedure
+    assert str(binodal.split_index) in procedure
+    assert f"{projection.extract_residual:.6g}" in procedure
+    assert f"{projection.raffinate_residual:.6g}" in procedure

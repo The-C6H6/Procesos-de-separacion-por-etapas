@@ -60,23 +60,17 @@ def _system_layers(
     tuple[ChartPoint, ...],
     tuple[ChartLine, ...],
 ]:
-    extract = [line.extract for line in system.ordered_tie_lines]
-    raffinate = [line.raffinate for line in system.ordered_tie_lines]
-    plait = system.plait_point
-    if plait is not None:
-        if extract[-1] != plait.composition:
-            extract.append(plait.composition)
-        if raffinate[-1] != plait.composition:
-            raffinate.append(plait.composition)
+    audit = system.binodal_ordering_audit
+    extract = audit.extract_branch_points if audit is not None else ()
+    raffinate = audit.raffinate_branch_points if audit is not None else ()
 
     experimental_points: list[ChartPoint] = []
     experimental_tie_lines: list[ChartLine] = []
     if options.show_experimental_points:
-        for index, line in enumerate(system.inputs.tie_lines, start=1):
-            experimental_points.extend((
-                ChartPoint(_label(f"E exp. {index}", options), line.extract),
-                ChartPoint(_label(f"R exp. {index}", options), line.raffinate),
-            ))
+        for index, point in enumerate(system.inputs.solubility_points, start=1):
+            experimental_points.append(
+                ChartPoint(_label(f"Solubilidad exp. {index}", options), point)
+            )
     if options.show_tie_lines:
         for index, line in enumerate(system.inputs.tie_lines, start=1):
             experimental_tie_lines.append(ChartLine(

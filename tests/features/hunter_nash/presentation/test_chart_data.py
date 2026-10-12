@@ -154,15 +154,43 @@ def test_single_stage_projection_preserves_abc_identity_and_obeys_optional_layer
     )
 
     assert data.component_names.as_tuple() == ("Acetona", "TCE", "Agua")
-    assert data.binodal_extract[0] == result.system.ordered_tie_lines[0].extract
-    assert result.system.ordered_tie_lines[-1].raffinate in data.binodal_raffinate
-    assert len(data.experimental_points) == 6
+    assert data.binodal_extract == result.system.binodal_ordering_audit.extract_branch_points
+    assert data.binodal_raffinate == result.system.binodal_ordering_audit.raffinate_branch_points
+    assert tuple(point.coordinate for point in data.experimental_points) == result.system.inputs.solubility_points
+    assert len(data.experimental_points) == len(result.system.inputs.solubility_points)
     assert len(data.experimental_tie_lines) == 3
+    assert tuple((line.start, line.end) for line in data.experimental_tie_lines) == tuple(
+        (line.extract, line.raffinate) for line in result.system.inputs.tie_lines
+    )
     assert {point.label for point in data.process_points} == {"F", "S", "M", "E", "R"}
     assert len(data.equilibrium_lines) == 1
     assert data.equilibrium_lines[0].origin is result.equilibrium_line.origin
     assert data.equilibrium_lines[0].start == result.equilibrium_line.extract
     assert data.equilibrium_lines[0].end == result.equilibrium_line.raffinate
+
+
+def test_chart_optional_solubility_and_tie_line_layers_are_independent(smooth_ternary_inputs):
+    system = make_system(smooth_ternary_inputs).system
+    data = build_hunter_nash_chart_data(
+        system,
+        None,
+        DiagramOptions(show_experimental_points=True, show_tie_lines=False),
+    )
+
+    assert tuple(point.coordinate for point in data.experimental_points) == system.inputs.solubility_points
+    assert data.experimental_tie_lines == ()
+    assert data.binodal_extract == system.binodal_ordering_audit.extract_branch_points
+    assert data.binodal_raffinate == system.binodal_ordering_audit.raffinate_branch_points
+
+    reversed_layers = build_hunter_nash_chart_data(
+        system,
+        None,
+        DiagramOptions(show_experimental_points=False, show_tie_lines=True),
+    )
+    assert reversed_layers.experimental_points == ()
+    assert tuple((line.start, line.end) for line in reversed_layers.experimental_tie_lines) == tuple(
+        (line.extract, line.raffinate) for line in system.inputs.tie_lines
+    )
 
 
 def test_hunter_nash_projection_contains_every_equilibrium_and_operating_construction(smooth_ternary_inputs):

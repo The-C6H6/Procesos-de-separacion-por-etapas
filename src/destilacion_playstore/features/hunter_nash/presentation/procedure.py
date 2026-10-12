@@ -47,9 +47,36 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
         *role_lines,
         "La captura de composiciones se expresa en porcentajes y se normaliza a fracciones físicas en orden A/B/C, "
         "de modo que $x_A+x_B+x_C=1$.",
-        f"Se utilizaron **{len(inputs.tie_lines)}** líneas de reparto experimentales completas.",
-        "### Datos experimentales",
+        f"Se capturaron **{len(inputs.solubility_points)}** puntos de solubilidad y "
+        f"**{len(inputs.tie_lines)}** líneas de reparto completas.",
+        "Datos experimentales separados por tipo de medición:",
+        "## Curva de solubilidad experimental",
+        "Los puntos A/B/C se muestran en el orden de captura:",
     ]
+    for index, point in enumerate(inputs.solubility_points, start=1):
+        common.append(
+            f"- Punto {index}: ({_composition(point)})."
+        )
+
+    binodal_audit = system.binodal_ordering_audit
+    if binodal_audit is not None:
+        source_rows = tuple(index + 1 for index in binodal_audit.source_row_indices)
+        common.extend((
+            f"Orientación determinista de la curva: **{binodal_audit.direction}**; "
+            f"filas de captura ordenadas: {source_rows}.",
+            f"División de ramas registrada en el índice {binodal_audit.split_index}: "
+            f"{len(binodal_audit.extract_branch_points)} puntos en extracto y "
+            f"{len(binodal_audit.raffinate_branch_points)} en refinado.",
+            f"Continuación terminal confiable: {'sí' if system.plait_continuation_reliable else 'no'}; "
+            f"parámetro de cierre almacenado: {system.plait_closure_parameter!r}.",
+        ))
+        if binodal_audit.warnings:
+            common.append("Advertencias de la curva: " + " ".join(binodal_audit.warnings))
+
+    common.extend((
+        "## Líneas de reparto experimentales",
+        "Se conservan los pares originales Extracto–Refinado en el orden de captura:",
+    ))
     for index, tie in enumerate(inputs.tie_lines, start=1):
         common.append(
             f"- Fila {index}: extracto ({_composition(tie.extract)}); "
@@ -67,6 +94,15 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
     ))
     if audit.warnings:
         common.append("Advertencias de ordenamiento: " + " ".join(audit.warnings))
+
+    if system.tie_line_projection_audit:
+        common.append("Auditoría almacenada de proyección de extremos a las ramas:")
+        for index, projection in enumerate(system.tie_line_projection_audit, start=1):
+            common.append(
+                f"- Fila {index}: parámetros Extracto/Refinado = "
+                f"{projection.extract_parameter:.6g}/{projection.raffinate_parameter:.6g}; "
+                f"residuos = {projection.extract_residual:.6g}/{projection.raffinate_residual:.6g}."
+            )
 
     plait = system.plait_point
     common.append("## Punto de pliegue")

@@ -159,8 +159,16 @@ def _write_lines(pdf: FPDF, lines: tuple[str, ...] | list[str]) -> None:
 
 
 def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
-    experimental_table = [
-        "## Tabla de lineas de reparto experimentales",
+    solubility_table = [
+        "## Curva de solubilidad experimental",
+        "Fila | A % | B % | C %",
+        *(
+            f"{index} | {point.a * 100:.4f} | {point.b * 100:.4f} | {point.c * 100:.4f}"
+            for index, point in enumerate(result.system.inputs.solubility_points, start=1)
+        ),
+    ]
+    tie_line_table = [
+        "## Líneas de reparto experimentales",
         "Fila | Extracto A/B/C | Refinado A/B/C",
         *(
             f"{index} | {_composition(tie.extract)} | {_composition(tie.raffinate)}"
@@ -169,7 +177,8 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
     ]
     if isinstance(result, SingleStageResult):
         return [
-            *experimental_table,
+            *solubility_table,
+            *tie_line_table,
             "## Resultados de una etapa",
             f"F = {result.inputs.feed_flow_kg_h:.4f} kg/h; composicion: {_composition(result.inputs.feed)}",
             f"S = {result.inputs.solvent_flow_kg_h:.4f} kg/h; composicion: {_composition(result.inputs.solvent)}",
@@ -189,7 +198,8 @@ def _result_lines(result: SingleStageResult | HunterNashResult) -> list[str]:
         ]
     )
     return [
-        *experimental_table,
+        *solubility_table,
+        *tie_line_table,
         "## Resultados Hunter-Nash",
         f"F = {result.inputs.feed_flow_kg_h:.4f} kg/h; composicion: {_composition(result.inputs.feed)}",
         f"S operativo = {result.operating_solvent_kg_h:.4f} kg/h; modo = {result.inputs.solvent_mode.value}; composicion: {_composition(result.inputs.solvent)}",
