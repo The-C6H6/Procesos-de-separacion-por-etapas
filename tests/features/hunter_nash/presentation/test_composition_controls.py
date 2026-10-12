@@ -3,7 +3,9 @@ import pytest
 
 from destilacion_playstore.features.hunter_nash.presentation.composition_controls import (
     CompositionEditor,
+    SolubilityPointEditor,
 )
+from destilacion_playstore.features.hunter_nash.domain.models import TernaryComposition
 
 
 def test_editor_starts_with_three_explicit_expandable_tie_line_cards() -> None:
@@ -96,3 +98,58 @@ def test_invalid_composition_stays_inline_and_is_excluded(a: str, b: str) -> Non
 
     assert row.extract_error.value
     assert len(editor.capture().tie_lines) == 0
+
+
+def test_solubility_editor_starts_with_three_compact_numbered_rows_and_read_only_complement() -> None:
+    editor = SolubilityPointEditor()
+
+    assert len(editor.rows) == 3
+    assert [row.title.value for row in editor.rows] == ["Punto 1", "Punto 2", "Punto 3"]
+    for row in editor.rows:
+        assert [field.label for field in (row.a, row.b, row.c)] == ["A %", "B %", "C %"]
+        assert row.c.read_only and not row.a.read_only and not row.b.read_only
+        row_control = row.control.content.controls[1]
+        assert isinstance(row_control, ft.Row) and row_control.spacing == 8
+        assert all(field.expand for field in row_control.controls)
+    assert all(row.delete_button.disabled for row in editor.rows)
+
+
+def test_solubility_editor_updates_complement_and_captures_normalized_points() -> None:
+    editor = SolubilityPointEditor()
+    row = editor.rows[0]
+    row.a.value, row.b.value = "25", "30"
+    row.b.on_change(None)
+
+    assert row.c.value == "45.00"
+    assert editor.capture()[0] == TernaryComposition(0.25, 0.3, 0.45)
+
+
+@pytest.mark.parametrize("a, b", [("", "20"), ("x", "20"), ("nan", "0"), ("inf", "0"), ("-1", "20"), ("101", "0"), ("70", "40")])
+def test_invalid_solubility_point_is_reported_and_excluded(a: str, b: str) -> None:
+    editor = SolubilityPointEditor()
+    row = editor.rows[0]
+    row.a.value, row.b.value = a, b
+    row.b.on_change(None)
+
+    assert row.error.value
+    assert editor.capture() == ()
+
+
+def test_solubility_add_delete_renumbers_and_notifies_once_per_change() -> None:
+    calls = []
+    editor = SolubilityPointEditor(on_change=lambda: calls.append(len(editor.rows)))
+    assert calls == []
+    editor.add_row()
+    editor.remove_row(3)
+    assert calls == [4, 3]
+    assert [row.title.value for row in editor.rows] == ["Punto 1", "Punto 2", "Punto 3"]
+
+
+def test_duplicate_solubility_points_are_excluded_with_inline_feedback() -> None:
+    editor = SolubilityPointEditor()
+    for row in editor.rows[:2]:
+        row.a.value, row.b.value = "25", "30"
+        row.b.on_change(None)
+
+    assert len(editor.capture()) == 0
+    assert all("duplic" in row.error.value.lower() for row in editor.rows[:2])

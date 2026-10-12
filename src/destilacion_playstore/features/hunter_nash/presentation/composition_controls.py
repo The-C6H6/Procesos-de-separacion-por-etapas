@@ -10,6 +10,18 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     ExperimentalTieLine,
     TernaryComposition,
 )
+from destilacion_playstore.features.hunter_nash.domain.tolerances import COORDINATE_TOL
+
+
+def _percentage_complement(a: ft.TextField, b: ft.TextField) -> float:
+    first, second = float(a.value), float(b.value)
+    complement = 100.0 - first - second
+    if (
+        not isfinite(first) or not isfinite(second) or not isfinite(complement)
+        or first < 0 or second < 0 or first > 100 or second > 100 or complement < 0
+    ):
+        raise ValueError
+    return complement
 
 
 @dataclass(slots=True)
@@ -113,10 +125,7 @@ class CompositionEditor:
     @staticmethod
     def _update_complement(a: ft.TextField, b: ft.TextField, c: ft.TextField, error: ft.Text) -> None:
         try:
-            first, second = float(a.value), float(b.value)
-            complement = 100.0 - first - second
-            if not isfinite(complement) or first < 0 or second < 0 or first > 100 or second > 100 or complement < 0:
-                raise ValueError
+            complement = _percentage_complement(a, b)
             c.value = f"{complement:.2f}"
             error.value = ""
         except (TypeError, ValueError):
@@ -181,3 +190,91 @@ class CompositionEditor:
                 self._update_complement(row.extract_a, row.extract_b, row.extract_c, row.extract_error)
                 self._update_complement(row.raffinate_a, row.raffinate_b, row.raffinate_c, row.raffinate_error)
         return CompositionCapture(tuple(lines))
+
+
+@dataclass(slots=True)
+class _SolubilityRow:
+    title: ft.Text
+    a: ft.TextField
+    b: ft.TextField
+    c: ft.TextField
+    error: ft.Text
+    delete_button: ft.TextButton
+    control: ft.Container
+
+
+class SolubilityPointEditor:
+    """Capture independent experimental samples for the ternary binodal."""
+
+    def __init__(self, on_change=None) -> None:
+        self._on_change = on_change or (lambda: None)
+        self.rows: list[_SolubilityRow] = []
+        self.rows_column = ft.Column(spacing=8, controls=[])
+        self.add_button = ft.OutlinedButton("AÃ±adir punto", icon=ft.Icons.ADD, on_click=lambda _: self.add_row())
+        self.control = ft.Column([self.rows_column, self.add_button], spacing=8)
+        for _ in range(3):
+            self.add_row(notify=False)
+
+    def _new_row(self, index: int) -> _SolubilityRow:
+        title = ft.Text(f"Punto {index + 1}", size=13, weight=ft.FontWeight.BOLD, color=GRAPHITE)
+        a = CompositionEditor._field("A %", "")
+        b = CompositionEditor._field("B %", "")
+        c = CompositionEditor._field("C %", "", read_only=True)
+        error = ft.Text(size=11, color="#B42318")
+        delete = ft.TextButton("Eliminar", on_click=lambda _, row_index=index: self.remove_row(row_index))
+        content = ft.Column(
+            [title, ft.Row([a, b, c], spacing=8), error, delete], spacing=8
+        )
+        row = _SolubilityRow(title, a, b, c, error, delete, ft.Container(content=content))
+        for field in (a, b):
+            field.on_change = lambda _, row=row: self._changed(row)
+        return row
+
+    def _changed(self, row: _SolubilityRow) -> None:
+        CompositionEditor._update_complement(row.a, row.b, row.c, row.error)
+        self._on_change()
+
+    def add_row(self, *, notify: bool = True) -> None:
+        row = self._new_row(len(self.rows))
+        self.rows.append(row)
+        self._refresh()
+        if notify:
+            self._on_change()
+
+    def remove_row(self, index: int) -> None:
+        if len(self.rows) <= 3 or not 0 <= index < len(self.rows):
+            return
+        del self.rows[index]
+        self._refresh()
+        self._on_change()
+
+    def _refresh(self) -> None:
+        self.rows_column.controls = [row.control for row in self.rows]
+        for number, row in enumerate(self.rows, start=1):
+            row.title.value = f"Punto {number}"
+            row.delete_button.disabled = len(self.rows) <= 3
+            row.delete_button.on_click = lambda _, row_index=number - 1: self.remove_row(row_index)
+
+    def capture(self) -> tuple[TernaryComposition, ...]:
+        candidates: list[tuple[_SolubilityRow, TernaryComposition]] = []
+        for row in self.rows:
+            try:
+                c = _percentage_complement(row.a, row.b)
+                point = TernaryComposition(float(row.a.value) / 100, float(row.b.value) / 100, c / 100)
+                row.c.value = f"{c:.2f}"
+                row.error.value = ""
+                candidates.append((row, point))
+            except (TypeError, ValueError, OverflowError):
+                CompositionEditor._update_complement(row.a, row.b, row.c, row.error)
+        points = []
+        for row, point in candidates:
+            duplicate = any(
+                other_row is not row
+                and max(abs(left - right) for left, right in zip(point.as_tuple(), other.as_tuple(), strict=True)) <= COORDINATE_TOL
+                for other_row, other in candidates
+            )
+            if duplicate:
+                row.error.value = "Este punto duplica otro dato de solubilidad."
+            else:
+                points.append(point)
+        return tuple(points)

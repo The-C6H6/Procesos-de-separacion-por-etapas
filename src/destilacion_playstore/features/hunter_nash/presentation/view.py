@@ -27,7 +27,10 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     TernaryComposition,
     TernarySystemInputs,
 )
-from destilacion_playstore.features.hunter_nash.presentation.composition_controls import CompositionEditor
+from destilacion_playstore.features.hunter_nash.presentation.composition_controls import (
+    CompositionEditor,
+    SolubilityPointEditor,
+)
 from destilacion_playstore.features.hunter_nash.presentation.procedure import build_procedure
 from destilacion_playstore.features.hunter_nash.presentation.state import (
     DiagramOptions,
@@ -94,7 +97,23 @@ class HunterNashView:
             maintain_state=True,
         )
         self.composition_editor = CompositionEditor(on_change=self._shared_changed)
-        self.tie_line_editor.controls = _section_controls([self.composition_editor.control])
+        self.solubility_editor = SolubilityPointEditor(on_change=self._shared_changed)
+        self.solubility_section = ft.Column(
+            [
+                ft.Text("Curva de Solubilidad", size=15, weight=ft.FontWeight.BOLD, color=VAPOR_CYAN),
+                ft.Text("Puntos experimentales que definen la curva binodal.", size=12, color=GRAPHITE),
+                self.solubility_editor.control,
+                ft.Row(
+                    [ft.Container(expand=True, content=ft.Divider()), ft.Text("Pares de fases en equilibrio", size=12, color=GRAPHITE), ft.Container(expand=True, content=ft.Divider())],
+                    spacing=8,
+                ),
+                ft.Text("Líneas de reparto", size=15, weight=ft.FontWeight.BOLD, color=PROCESS_BLUE),
+                ft.Text("Cada línea relaciona un Extracto con su Refinado en equilibrio.", size=12, color=GRAPHITE),
+                self.composition_editor.control,
+            ],
+            spacing=14,
+        )
+        self.tie_line_editor.controls = _section_controls([self.solubility_section])
         self.plait_point_fields = [
             ft.TextField(
                 label=label,
@@ -272,8 +291,11 @@ class HunterNashView:
 
     def _common_inputs(self) -> TernarySystemInputs:
         capture = self.composition_editor.capture()
+        solubility_points = self.solubility_editor.capture()
         if len(capture.tie_lines) < 3:
             raise ValueError("Se necesitan al menos tres líneas de reparto válidas.")
+        if len(solubility_points) < 3:
+            raise ValueError("Se necesitan al menos tres puntos de solubilidad válidos.")
         point = None
         a_text, b_text = (field.value.strip() for field in self.plait_point_fields[:2])
         if a_text or b_text:
@@ -282,7 +304,10 @@ class HunterNashView:
                 raise ValueError(self.plait_point_error.value)
             a, b = float(a_text) / 100, float(b_text) / 100
             point = TernaryComposition(a, b, 1 - a - b)
-        return TernarySystemInputs(self._names(), self._roles(), capture.tie_lines, point)
+        return TernarySystemInputs(
+            self._names(), self._roles(), capture.tie_lines, point,
+            solubility_points=solubility_points,
+        )
 
     def _update_plait_point(self) -> None:
         a, b, c = self.plait_point_fields
@@ -322,8 +347,15 @@ class HunterNashView:
     def _shared_changed(self) -> None:
         self._capture_revision += 1
         try:
-            capture = self.composition_editor.capture()
-            self.state.update_shared_capture(capture, signature=(self._capture_revision, tuple(field.value for field in self.name_fields), tuple(d.value for d in self.role_dropdowns), tuple(field.value for field in self.plait_point_fields)))
+            capture = (self.solubility_editor.capture(), self.composition_editor.capture())
+            editor_signature = (
+                tuple((row.a.value, row.b.value) for row in self.solubility_editor.rows),
+                tuple((row.extract_a.value, row.extract_b.value, row.raffinate_a.value, row.raffinate_b.value) for row in self.composition_editor.rows),
+            )
+            self.state.update_shared_capture(
+                capture,
+                signature=(self._capture_revision, editor_signature, tuple(field.value for field in self.name_fields), tuple(d.value for d in self.role_dropdowns), tuple(field.value for field in self.plait_point_fields)),
+            )
         except Exception:
             self.state.update_shared_capture(None, signature=(self._capture_revision,))
         self._active_result = None

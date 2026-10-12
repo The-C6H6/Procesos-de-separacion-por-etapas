@@ -8,6 +8,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     ComponentKey,
     ComponentNames,
     ComponentRoleMap,
+    ExperimentalTieLine,
     HunterNashInputs,
     HunterNashResult,
     HunterNashStage,
@@ -27,14 +28,27 @@ from destilacion_playstore.features.hunter_nash.presentation.procedure import (
 
 
 def named_model(inputs):
+    def relabel(composition):
+        return TernaryComposition(composition.c, composition.a, composition.b)
+
+    tie_lines = tuple(
+        ExperimentalTieLine(relabel(line.extract), relabel(line.raffinate))
+        for line in inputs.tie_lines
+    )
+    relabeled = replace(
+        inputs,
+        names=ComponentNames("Acetona", "TCE", "Agua"),
+        roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
+        tie_lines=tie_lines,
+        solubility_points=tuple(relabel(point) for point in inputs.solubility_points),
+        explicit_plait_point=(
+            relabel(inputs.explicit_plait_point)
+            if inputs.explicit_plait_point is not None
+            else None
+        ),
+    )
     return TernaryEquilibriumModel(
-        build_equilibrium_system(
-            replace(
-                inputs,
-                names=ComponentNames("Acetona", "TCE", "Agua"),
-                roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
-            )
-        )
+        build_equilibrium_system(relabeled)
     )
 
 

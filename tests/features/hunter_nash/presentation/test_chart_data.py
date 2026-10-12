@@ -11,6 +11,7 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     ComponentKey,
     ComponentNames,
     ComponentRoleMap,
+    ExperimentalTieLine,
     HunterNashInputs,
     HunterNashResult,
     HunterNashStage,
@@ -30,13 +31,53 @@ from destilacion_playstore.features.hunter_nash.presentation.state import Diagra
 
 
 def make_system(inputs):
-    inputs = replace(
+    inputs = _relabel_inputs_for_roles(inputs)
+    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
+    return model
+
+
+def _relabel_inputs_for_roles(inputs):
+    def relabel(composition):
+        return TernaryComposition(composition.c, composition.a, composition.b)
+
+    tie_lines = tuple(
+        ExperimentalTieLine(relabel(line.extract), relabel(line.raffinate))
+        for line in inputs.tie_lines
+    )
+    return replace(
         inputs,
         names=ComponentNames("Acetona", "TCE", "Agua"),
         roles=ComponentRoleMap(ComponentKey.B, ComponentKey.C, ComponentKey.A),
+        tie_lines=tie_lines,
+        solubility_points=tuple(relabel(point) for point in inputs.solubility_points),
+        explicit_plait_point=(
+            relabel(inputs.explicit_plait_point)
+            if inputs.explicit_plait_point is not None
+            else None
+        ),
     )
-    model = TernaryEquilibriumModel(build_equilibrium_system(inputs))
-    return model
+
+
+def test_make_system_relabels_fixture_components_by_role(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    relabeled = model.system.inputs
+
+    def by_role(composition, roles):
+        values = composition.as_tuple()
+        return tuple(values[tuple(ComponentKey).index(key)] for key in (roles.solute, roles.extraction_solvent, roles.carrier))
+
+    old_roles = smooth_ternary_inputs.roles
+    new_roles = relabeled.roles
+    assert by_role(relabeled.solubility_points[0], new_roles) == by_role(smooth_ternary_inputs.solubility_points[0], old_roles)
+    assert by_role(relabeled.tie_lines[0].extract, new_roles) == by_role(smooth_ternary_inputs.tie_lines[0].extract, old_roles)
+    assert by_role(relabeled.tie_lines[0].raffinate, new_roles) == by_role(smooth_ternary_inputs.tie_lines[0].raffinate, old_roles)
+
+    with_plait = replace(smooth_ternary_inputs, explicit_plait_point=smooth_ternary_inputs.solubility_points[-1])
+    assert _relabel_inputs_for_roles(with_plait).explicit_plait_point == TernaryComposition(
+        with_plait.explicit_plait_point.c,
+        with_plait.explicit_plait_point.a,
+        with_plait.explicit_plait_point.b,
+    )
 
 
 def make_hunter_nash_result(system):

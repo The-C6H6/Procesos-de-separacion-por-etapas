@@ -36,6 +36,12 @@ class _UseCase:
         return self.result
 
 
+def _populate_solubility(view):
+    for row, (a, b) in zip(view.solubility_editor.rows, ((15, 20), (25, 20), (35, 20)), strict=True):
+        row.a.value, row.b.value = str(a), str(b)
+        row.b.on_change(None)
+
+
 def test_view_keeps_common_capture_when_modes_change_and_exposes_pdf_only() -> None:
     prepare, single, hunter = _UseCase(object()), _UseCase(), _UseCase()
     view = HunterNashView(prepare, single, hunter, on_back=lambda: None)
@@ -45,8 +51,10 @@ def test_view_keeps_common_capture_when_modes_change_and_exposes_pdf_only() -> N
     assert all("PDF" in button.content for button in view.export_buttons)
     assert not view.export_controller
     view.composition_editor.rows[0].extract_a.value = "21"
+    view.solubility_editor.rows[0].a.value = "21"
     view.select_mode("hunter_nash")
     assert view.composition_editor.rows[0].extract_a.value == "21"
+    assert view.solubility_editor.rows[0].a.value == "21"
     assert view.state.active_mode.value == "hunter_nash"
 
 
@@ -231,6 +239,7 @@ def test_plait_point_capture_rejects_a_single_missing_value() -> None:
 
 def test_common_inputs_normalizes_explicit_plait_point_or_uses_none() -> None:
     view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    _populate_solubility(view)
     for row in view.composition_editor.rows:
         for field, value in zip((row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b), ("10", "20", "20", "10"), strict=True):
             field.value = value
@@ -240,6 +249,76 @@ def test_common_inputs_normalizes_explicit_plait_point_or_uses_none() -> None:
 
     view.plait_point_fields[0].value = view.plait_point_fields[1].value = ""
     assert view._common_inputs().explicit_plait_point is None
+
+
+def test_common_inputs_captures_independent_solubility_and_tie_line_datasets() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    _populate_solubility(view)
+    for row in view.composition_editor.rows:
+        for field, value in zip((row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b), (10, 20, 20, 10), strict=True):
+            field.value = str(value)
+
+    inputs = view._common_inputs()
+
+    assert inputs.solubility_points == tuple(row for row in view.solubility_editor.capture())
+    assert len(inputs.tie_lines) == 3
+    assert inputs.solubility_points[0] != inputs.tie_lines[0].extract
+
+
+def test_common_inputs_rejects_fewer_than_three_valid_solubility_points() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    _populate_solubility(view)
+    for row in view.composition_editor.rows:
+        for field, value in zip((row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b), (10, 20, 20, 10), strict=True):
+            field.value = str(value)
+    view.solubility_editor.rows[0].a.value = "invalid"
+
+    with pytest.raises(ValueError, match="tres puntos de solubilidad"):
+        view._common_inputs()
+
+
+@pytest.mark.parametrize("change", ["edit", "add", "delete"])
+def test_solubility_changes_stale_both_modes_and_diagram_cache_without_clearing_capture(change) -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    _populate_solubility(view)
+    view.state.update_shared_capture(object(), signature="shared")
+    view.state.accept_shared_model(object())
+    for mode, signature in (("single_stage", "single"), ("hunter_nash", "hunter")):
+        view.state.update_mode_signature(mode, signature)
+        view.state.store_result(mode, object())
+    view.state.switch_mode("single_stage")
+    view.state.cache_chart_image(b"diagram")
+    view.state.set_pending_pdf_fallback(b"pdf")
+    before = view.solubility_editor.capture()
+
+    if change == "edit":
+        view.solubility_editor.rows[0].a.value = "11"
+        view.solubility_editor.rows[0].a.on_change(None)
+    elif change == "add":
+        view.solubility_editor.add_row()
+    else:
+        view.solubility_editor.add_row()
+        view.solubility_editor.remove_row(3)
+
+    assert view.state.result_for("single_stage") is None
+    assert view.state.result_for("hunter_nash") is None
+    assert view.state.model is None
+    assert view.state.cached_chart_image is None
+    assert view.state.pending_pdf_fallback is None
+    if change == "edit":
+        assert view.solubility_editor.capture() != before
+    else:
+        assert len(view.solubility_editor.rows) == (4 if change == "add" else 3)
+
+
+def test_solubility_layout_precedes_tie_lines_with_structural_division() -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    controls = view.solubility_section.controls
+    labels = [control.value for control in controls if isinstance(control, ft.Text)]
+    assert labels.index("Curva de Solubilidad") < labels.index("Líneas de reparto")
+    assert labels.index("Puntos experimentales que definen la curva binodal.") < labels.index("Cada línea relaciona un Extracto con su Refinado en equilibrio.")
+    assert any(isinstance(control, ft.Row) and any(isinstance(child, ft.Container) and isinstance(child.content, ft.Divider) for child in control.controls) for control in controls)
+    assert not any(isinstance(control, ft.DataTable) for control in controls)
 
 
 def test_plait_point_change_invalidates_shared_results() -> None:
@@ -303,6 +382,7 @@ def test_sequential_calculations_reuse_model_and_preserve_both_mode_results(monk
     prepared_model = object()
     prepare, single, hunter = _UseCase(prepared_model), _UseCase(object()), _UseCase(object())
     view = HunterNashView(prepare, single, hunter, on_back=lambda: None)
+    _populate_solubility(view)
     monkeypatch.setattr(view, "_render_result", lambda _: None)
     for number, row in enumerate(view.composition_editor.rows):
         ea, eb = 5 + number * 5, 90 - number * 5
@@ -394,6 +474,7 @@ def test_calculate_uses_synchronous_generator_loading_and_restores_controls(monk
     prepare, single, hunter = _UseCase(object()), _UseCase(), _UseCase()
     single.execute = lambda *_: (_ for _ in ()).throw(ValueError("No converge"))
     view = HunterNashView(prepare, single, hunter, on_back=lambda: None)
+    _populate_solubility(view)
     for row in view.composition_editor.rows:
         for field, value in zip((row.extract_a, row.extract_b, row.raffinate_a, row.raffinate_b), ("10", "20", "20", "10"), strict=True):
             field.value = value
