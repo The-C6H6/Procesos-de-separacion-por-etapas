@@ -7,18 +7,13 @@ from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
     build_equilibrium_system,
 )
 from destilacion_playstore.features.hunter_nash.domain.models import (
-    CandidateStatus,
-    CartesianPoint,
     HunterNashInputs,
-    HunterNashResult,
-    HunterNashStage,
-    MinimumSolventCandidate,
-    MinimumSolventResult,
-    PlaitPoint,
-    PlaitPointOrigin,
     SolventMode,
     TernaryComposition,
     TieLineOrigin,
+)
+from destilacion_playstore.features.hunter_nash.application.calculate_hunter_nash import (
+    CalculateHunterNash,
 )
 from destilacion_playstore.features.hunter_nash.domain.single_stage import solve_single_stage
 from destilacion_playstore.features.hunter_nash.domain.models import SingleStageInputs
@@ -27,7 +22,10 @@ from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
     build_single_stage_chart_data,
 )
 from destilacion_playstore.features.hunter_nash.presentation.procedure import build_pdf_procedure
-from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
+from destilacion_playstore.features.hunter_nash.presentation.state import (
+    DiagramOptions,
+    DiagramView,
+)
 from destilacion_playstore.features.hunter_nash.infrastructure.pdf_exporter import (
     TernaryPdfReport,
     _result_lines,
@@ -66,52 +64,23 @@ def single_stage_result(smooth_ternary_inputs):
     return solve_single_stage(model, SingleStageInputs(100.0, tie.extract, 100.0, tie.raffinate))
 
 
-@pytest.fixture
-def hunter_nash_result(shuffled_ternary_system):
-    system = replace(
-        shuffled_ternary_system,
-        plait_point=PlaitPoint(
-            TernaryComposition(0.3, 0.3, 0.4),
-            PlaitPointOrigin.ESTIMATED,
-            0.01,
-        ),
+@pytest.fixture(scope="module")
+def hunter_nash_result():
+    from ..conftest import (
+        measured_part3_model,
+        part3_academic_inputs,
     )
-    tie = system.ordered_tie_lines[0]
-    stage = HunterNashStage(
-        number=1,
-        extract=tie.extract,
-        raffinate=tie.raffinate,
-        tie_line_origin=TieLineOrigin.EXPERIMENTAL,
-        tie_line_parameter=0.25,
-        extract_flow_kg_h=12.5,
-        raffinate_flow_kg_h=87.5,
-        equilibrium_residual=0.005,
+
+    model = measured_part3_model.__wrapped__(part3_academic_inputs.__wrapped__())
+    inputs = HunterNashInputs(
+        1000.0,
+        TernaryComposition(0.45, 0.0, 0.55),
+        SolventMode.DIRECT,
+        350.0,
+        TernaryComposition(0.0, 1.0, 0.0),
+        0.10,
     )
-    candidate = MinimumSolventCandidate(
-        CandidateStatus.APPLICABLE,
-        tie.extract,
-        TernaryComposition(0.3, 0.3, 0.4),
-        250.0,
-        0.0,
-    )
-    return HunterNashResult(
-        inputs=HunterNashInputs(
-            100.0,
-            TernaryComposition(0.4, 0.3, 0.3),
-            SolventMode.DIRECT,
-            350.0,
-            TernaryComposition(0.0, 0.0, 1.0),
-            0.05,
-        ),
-        system=system,
-        target_raffinate=TernaryComposition(0.2, 0.2, 0.6),
-        minimum_solvent=MinimumSolventResult((candidate,), 250.0, 0),
-        operating_solvent_kg_h=350.0,
-        mixture=TernaryComposition(0.3, 0.2, 0.5),
-        first_extract=tie.extract,
-        stages=(stage,),
-        operating_point=CartesianPoint(0.31, 0.27),
-    )
+    return CalculateHunterNash().execute(model, inputs)
 
 
 def test_single_stage_pdf_has_common_data_active_result_and_canonical_diagram(single_stage_result):
@@ -137,40 +106,52 @@ def test_single_stage_pdf_has_common_data_active_result_and_canonical_diagram(si
         report.mode = "hunter_nash"
 
 
-def test_hunter_nash_pdf_has_only_active_result_and_smin_construction(hunter_nash_result):
+def test_hunter_nash_pdf_marks_feed_candidate_provisional_and_keeps_balanced_data(hunter_nash_result):
     report = _report(hunter_nash_result, "hunter_nash")
     data = export_pdf(report)
     text = _text(data)
 
     assert data.startswith(b"%PDF-")
     assert "Hunter-Nash" in text
-    assert "Origen: estimado" in text
-    assert "Smin" in text or "mínimo" in text
-    assert "Etapa 1" in text
-    assert "R_N objetivo" in text
-    assert "R_N alcanzado" in text
+    assert "Candidato de alimentación" in text
+    assert "Smin físico pendiente" in text
+    assert "Smin efectivo" not in text
+    assert "Etapas enteras balanceadas" in text
+    assert "RN objetivo" in text
+    assert "RN alcanzado" in text
     assert "Una etapa" not in text
     assert report.chart_data.experimental_points
     assert report.chart_data.experimental_tie_lines
     candidate = hunter_nash_result.minimum_solvent.candidates[
         hunter_nash_result.minimum_solvent.controlling_candidate_index
     ]
-    segments = {
-        line.label: (line.start, line.end)
-        for line in report.chart_data.operating_lines
-        if line.label and "Smin" in line.label
-    }
-    expected = {
-        "F a M min (Smin)": (hunter_nash_result.inputs.feed, candidate.mixture),
-        "S a M min (Smin)": (hunter_nash_result.inputs.solvent, candidate.mixture),
-        "E max a M min (Smin)": (candidate.extract, candidate.mixture),
-        "R_N objetivo a M min (Smin)": (hunter_nash_result.target_raffinate, candidate.mixture),
-    }
-    assert {label: segments[label] for label in expected} == expected
-    operational_lines = report.chart_data.operating_lines[:2]
-    assert all(line.end == hunter_nash_result.achieved_raffinate for line in operational_lines)
-    target_minimum_line = next(line for line in report.chart_data.operating_lines if "R_N" in line.label and "Smin" in line.label)
-    assert target_minimum_line.start == hunter_nash_result.target_raffinate
+    balanced_lines = report.chart_data.operating_lines
+    assert all("Smin" not in line.label for line in balanced_lines)
+    assert any(
+        line.label.startswith("M–R_N alcanzado")
+        and line.start == hunter_nash_result.mixture
+        and line.end == hunter_nash_result.achieved_raffinate
+        for line in balanced_lines
+    )
+    assert any(
+        line.label.startswith("S–R_N alcanzado")
+        and line.start == hunter_nash_result.inputs.solvent
+        and line.end == hunter_nash_result.achieved_raffinate
+        for line in balanced_lines
+    )
+
+    candidate_chart = build_hunter_nash_chart_data(
+        hunter_nash_result.system,
+        hunter_nash_result,
+        DiagramOptions(view=DiagramView.FEED_CANDIDATE),
+    )
+    candidate_line = next(
+        line for line in candidate_chart.operating_lines
+        if line.label.startswith("E_max–R_N objetivo")
+    )
+    assert candidate_line.start == candidate.extract
+    assert candidate_line.end == hunter_nash_result.target_raffinate
+    assert any(line.start == hunter_nash_result.inputs.feed and line.end == candidate.mixture for line in candidate_chart.operating_lines)
 
 
 def test_pdf_report_exposes_immutable_consistent_system_and_canonical_warnings(
@@ -182,7 +163,7 @@ def test_pdf_report_exposes_immutable_consistent_system_and_canonical_warnings(
 
     assert report.system is result.system
     assert report.system.inputs.names == result.system.inputs.names
-    assert report.warnings == ("shared warning", "result warning")
+    assert report.warnings.index("shared warning") < report.warnings.index("result warning")
     with pytest.raises((FrozenInstanceError, AttributeError, TypeError)):
         report.system = system
     with pytest.raises((FrozenInstanceError, AttributeError, TypeError)):
@@ -316,9 +297,13 @@ def test_both_modes_write_temporary_pdf_artifacts_with_extractable_procedure(
         path.write_bytes(export_pdf(report))
         content = _text(path.read_bytes())
         assert path.read_bytes().startswith(b"%PDF-")
-        assert "Sistema común" in content
-        assert "Datos experimentales" in content
-        assert "Capas de diagrama para el PDF" in content
+        assert content.count("/Type /Page") > 1
+        if report.mode.value == "hunter_nash":
+            assert "A. Datos de entrada" in content
+            assert "Smin físico pendiente" in content
+            assert "Capas de diagrama para el PDF" not in content
+        else:
+            assert "Resultados de una etapa" in content
         png_path = path.with_suffix(".png")
         png_path.write_bytes(
             render_ternary_chart(report.chart_data, report.chart_data.options, dpi=300)

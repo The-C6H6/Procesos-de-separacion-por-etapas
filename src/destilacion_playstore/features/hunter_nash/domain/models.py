@@ -236,6 +236,18 @@ class TernaryEquilibriumSystem:
     plait_closure_parameter: float | None = None
     binodal_ordering_audit: BinodalOrderingAudit | None = None
     tie_line_projection_audit: tuple[TieLineProjectionAudit, ...] = ()
+    binodal_extract_samples: tuple[TernaryComposition, ...] = ()
+    binodal_raffinate_samples: tuple[TernaryComposition, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name, samples in (
+            ("extract", self.binodal_extract_samples),
+            ("raffinate", self.binodal_raffinate_samples),
+        ):
+            if not isinstance(samples, tuple) or any(
+                not isinstance(sample, TernaryComposition) for sample in samples
+            ):
+                raise ValueError(f"Binodal {name} drawing samples must be an immutable composition tuple")
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,6 +311,7 @@ class MinimumSolventCandidate:
     residual_kg_h: float | None = None
     rejection_reason: CandidateRejectionReason | None = None
     external_mixture: CartesianPoint | None = None
+    feed_tie_line: ResolvedTieLine | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, CandidateStatus):
@@ -324,6 +337,8 @@ class MinimumSolventCandidate:
                 raise ValueError("Applicable candidate mixture must be a physical composition")
         if self.external_mixture is not None and not isinstance(self.external_mixture, CartesianPoint):
             raise ValueError("External candidate mixture must remain Cartesian")
+        if self.feed_tie_line is not None and not isinstance(self.feed_tie_line, ResolvedTieLine):
+            raise ValueError("Candidate feed tie line must be a resolved equilibrium line")
 
 
 @dataclass(frozen=True, slots=True)
@@ -468,6 +483,23 @@ class HunterNashStage:
 
 
 @dataclass(frozen=True, slots=True)
+class HunterNashDesignConstruction:
+    """Preserve the target-based graphical construction before stage reconciliation."""
+
+    target_raffinate: TernaryComposition
+    mixture: TernaryComposition
+    first_extract: TernaryComposition
+    operating_point: CartesianPoint
+    stages: tuple[HunterNashStage, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.stages, tuple) or not self.stages:
+            raise ValueError("Hunter-Nash design construction requires at least one stage")
+        if any(not isinstance(stage, HunterNashStage) for stage in self.stages):
+            raise ValueError("Hunter-Nash design construction requires valid stages")
+
+
+@dataclass(frozen=True, slots=True)
 class HunterNashResult:
     inputs: HunterNashInputs
     system: TernaryEquilibriumSystem
@@ -481,6 +513,7 @@ class HunterNashResult:
     warnings: tuple[str, ...] = ()
     overall_global_balance_residual_kg_h: float = 0.0
     overall_component_balance_residuals_kg_h: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    design_construction: HunterNashDesignConstruction | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.stages, tuple) or not self.stages:

@@ -13,10 +13,12 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     ComponentRoleMap,
     ExperimentalTieLine,
     HunterNashInputs,
+    HunterNashDesignConstruction,
     HunterNashResult,
     HunterNashStage,
     MinimumSolventCandidate,
     MinimumSolventResult,
+    ResolvedTieLine,
     SingleStageInputs,
     SolventMode,
     TernaryComposition,
@@ -27,7 +29,7 @@ from destilacion_playstore.features.hunter_nash.presentation.chart_data import (
     build_hunter_nash_chart_data,
     build_single_stage_chart_data,
 )
-from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions
+from destilacion_playstore.features.hunter_nash.presentation.state import DiagramOptions, DiagramView
 
 
 def make_system(inputs):
@@ -154,8 +156,8 @@ def test_single_stage_projection_preserves_abc_identity_and_obeys_optional_layer
     )
 
     assert data.component_names.as_tuple() == ("Acetona", "TCE", "Agua")
-    assert data.binodal_extract == result.system.binodal_ordering_audit.extract_branch_points
-    assert data.binodal_raffinate == result.system.binodal_ordering_audit.raffinate_branch_points
+    assert data.binodal_extract == result.system.binodal_extract_samples
+    assert data.binodal_raffinate == result.system.binodal_raffinate_samples
     assert tuple(point.coordinate for point in data.experimental_points) == result.system.inputs.solubility_points
     assert len(data.experimental_points) == len(result.system.inputs.solubility_points)
     assert len(data.experimental_tie_lines) == 3
@@ -169,6 +171,25 @@ def test_single_stage_projection_preserves_abc_identity_and_obeys_optional_layer
     assert data.equilibrium_lines[0].end == result.equilibrium_line.raffinate
 
 
+def test_single_stage_projection_preserves_fallback_curve_warning(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    extract = model.composition_at_parameter(BinodalBranch.EXTRACT, 0.25)
+    raffinate = model.composition_at_parameter(BinodalBranch.RAFFINATE, 0.25)
+    result = solve_single_stage(
+        model,
+        SingleStageInputs(100.0, extract, 100.0, raffinate),
+    )
+    result = replace(result, system=replace(
+        result.system,
+        binodal_extract_samples=(),
+        binodal_raffinate_samples=(),
+    ))
+
+    data = build_single_stage_chart_data(result)
+
+    assert any("nodos medidos" in warning for warning in data.warnings)
+
+
 def test_chart_optional_solubility_and_tie_line_layers_are_independent(smooth_ternary_inputs):
     system = make_system(smooth_ternary_inputs).system
     data = build_hunter_nash_chart_data(
@@ -179,8 +200,8 @@ def test_chart_optional_solubility_and_tie_line_layers_are_independent(smooth_te
 
     assert tuple(point.coordinate for point in data.experimental_points) == system.inputs.solubility_points
     assert data.experimental_tie_lines == ()
-    assert data.binodal_extract == system.binodal_ordering_audit.extract_branch_points
-    assert data.binodal_raffinate == system.binodal_ordering_audit.raffinate_branch_points
+    assert data.binodal_extract == system.binodal_extract_samples
+    assert data.binodal_raffinate == system.binodal_raffinate_samples
 
     reversed_layers = build_hunter_nash_chart_data(
         system,
@@ -212,20 +233,21 @@ def test_hunter_nash_projection_contains_every_equilibrium_and_operating_constru
     assert [line.origin for line in data.equilibrium_lines] == [
         stage.tie_line_origin for stage in result.stages
     ]
-    assert len(data.operating_lines) == 2 * (len(result.stages) - 1) + 3
+    assert len(data.operating_lines) == 2 * (len(result.stages) - 1) + 5
     assert {point.label for point in data.process_points} >= {
         "F", "S", "M", "R_N objetivo", "R_N alcanzado", "E_1", "P", "R_1", "E_2", "R_2"
     }
     points = {point.label: point.coordinate for point in data.process_points}
     assert points["R_N objetivo"] == result.target_raffinate
     assert points["R_N alcanzado"] == result.achieved_raffinate
-    assert data.operating_lines[0].end == result.achieved_raffinate
-    assert data.operating_lines[1].end == result.achieved_raffinate
-    first_stage_operating = data.operating_lines[3:5]
+    assert data.operating_lines[0].end == result.mixture
+    assert data.operating_lines[1].end == result.mixture
+    first_stage_operating = data.operating_lines[6:7]
     assert first_stage_operating[0].start == result.stages[0].raffinate
-    assert first_stage_operating[0].end == result.operating_point
-    assert first_stage_operating[1].start == result.operating_point
-    assert first_stage_operating[1].end == result.stages[0].next_extract
+    assert first_stage_operating[0].end == result.stages[0].next_extract
+    assert first_stage_operating[0].arrow
+    assert data.auxiliary_lines[-2].end == result.operating_point
+    assert data.auxiliary_lines[-1].start == result.operating_point
     assert "Controlled extrapolation was used." in data.warnings
 
 
@@ -253,7 +275,7 @@ def test_hiding_hunter_nash_steps_keeps_essential_points_and_initial_constructio
 
     assert data.stepping_available
     assert {point.label for point in data.process_points} == {"F", "S", "M", "R_N objetivo", "R_N alcanzado", "E_1", "P"}
-    assert [line.label for line in data.operating_lines] == ["E₁–M–R_N alcanzado", "S–R_N alcanzado", "F–E₁"]
+    assert [line.label for line in data.operating_lines] == ["F–M", "S–M", "M–E_1", "M–R_N alcanzado", "S–R_N alcanzado", "F–E_1"]
     assert data.equilibrium_lines == ()
     assert data.binodal_extract and data.binodal_raffinate
 
@@ -268,3 +290,161 @@ def test_hunter_nash_projection_does_not_duplicate_coincident_target_and_achieve
     objective_points = [point for point in data.process_points if point.label in ("R_N", "R_N objetivo", "R_N alcanzado")]
     assert len(objective_points) == 1
     assert objective_points[0].label == "R_N"
+
+
+def test_balanced_and_design_views_use_their_own_stored_geometry(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    design = HunterNashDesignConstruction(
+        target_raffinate=result.target_raffinate,
+        mixture=TernaryComposition(0.31, 0.21, 0.48),
+        first_extract=TernaryComposition(0.11, 0.78, 0.11),
+        operating_point=CartesianPoint(1.8, -0.2),
+        stages=(result.stages[0],),
+    )
+    result = replace(result, design_construction=design)
+
+    balanced = build_hunter_nash_chart_data(model.system, result)
+    construction = build_hunter_nash_chart_data(
+        model.system, result, DiagramOptions(view=DiagramView.CONSTRUCTION)
+    )
+
+    balanced_points = {point.label: point.coordinate for point in balanced.process_points}
+    construction_points = {point.label: point.coordinate for point in construction.process_points}
+    assert balanced_points["E_1"] == result.first_extract
+    assert construction_points["E_1"] == design.first_extract
+    assert construction_points["M"] == design.mixture
+    assert construction_points["P"] == design.operating_point
+    assert len(construction.equilibrium_lines) == len(design.stages)
+    assert "objetivo" in construction.caption.lower()
+
+
+def test_chart_layers_use_stored_dense_samples_without_model_queries(smooth_ternary_inputs):
+    system = make_system(smooth_ternary_inputs).system
+    assert system.binodal_extract_samples
+    data = build_hunter_nash_chart_data(system, None)
+    assert data.binodal_extract == system.binodal_extract_samples
+    assert data.binodal_raffinate == system.binodal_raffinate_samples
+
+
+def test_feed_candidate_view_never_reconstructs_missing_feed_equilibrium(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    candidate = result.minimum_solvent.candidates[0]
+    result = replace(result, minimum_solvent=replace(
+        result.minimum_solvent, candidates=(replace(candidate, feed_tie_line=None),)
+    ))
+    data = build_hunter_nash_chart_data(
+        model.system, result, DiagramOptions(view=DiagramView.FEED_CANDIDATE)
+    )
+    assert not data.equilibrium_lines
+    assert any("almacenada" in warning.lower() for warning in data.warnings)
+
+
+def test_balanced_cascade_draws_equilibrium_and_process_direction_with_auxiliary_rays(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    data = build_hunter_nash_chart_data(model.system, result)
+
+    assert all(line.arrow for line in data.equilibrium_lines)
+    assert data.operating_lines[0].end == result.mixture
+    assert data.operating_lines[1].end == result.mixture
+    assert data.operating_lines[6].start == result.stages[0].raffinate
+    assert data.operating_lines[6].end == result.stages[0].next_extract
+    assert all(line.auxiliary for line in data.auxiliary_lines)
+    assert all(line.end == result.operating_point for line in data.auxiliary_lines[:2])
+    assert all(line.auxiliary for line in data.auxiliary_lines)
+
+
+def test_legacy_curve_fallback_is_explicitly_warned(smooth_ternary_inputs):
+    system = replace(make_system(smooth_ternary_inputs).system,
+                     binodal_extract_samples=(), binodal_raffinate_samples=())
+    data = build_hunter_nash_chart_data(system, None)
+    assert data.binodal_extract == system.binodal_ordering_audit.extract_branch_points
+    assert any("nodos medidos" in warning for warning in data.warnings)
+
+
+def test_feed_candidate_uses_stored_tie_pair_endpoints_exactly(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    candidate = result.minimum_solvent.candidates[0]
+    measured = model.system.ordered_tie_lines[0]
+    stored = ResolvedTieLine(measured.extract, measured.raffinate, TieLineOrigin.EXPERIMENTAL)
+    result = replace(result, minimum_solvent=replace(
+        result.minimum_solvent, candidates=(replace(candidate, feed_tie_line=stored),)
+    ))
+    data = build_hunter_nash_chart_data(
+        model.system, result, DiagramOptions(view=DiagramView.FEED_CANDIDATE)
+    )
+    line = data.equilibrium_lines[0]
+    assert (line.start, line.end) == (stored.extract, stored.raffinate)
+    assert line.origin is stored.origin
+
+
+def test_corrected_part3_direct_350_projection_uses_actual_solver_results(measured_part3_model):
+    from destilacion_playstore.features.hunter_nash.application.calculate_hunter_nash import CalculateHunterNash
+
+    model = measured_part3_model
+    inputs = HunterNashInputs(
+        1000.0, TernaryComposition(0.45, 0.0, 0.55), SolventMode.DIRECT, 350.0,
+        TernaryComposition(0.0, 1.0, 0.0), 0.10,
+    )
+    result = CalculateHunterNash().execute(model, inputs)
+    data = build_hunter_nash_chart_data(model.system, result)
+    points = {point.label: point.coordinate for point in data.process_points}
+    assert result.operating_solvent_kg_h == 350.0
+    assert points["M"] == result.mixture
+    assert points["E_1"] == result.first_extract
+    assert points["P"] == result.operating_point
+    assert tuple((line.start, line.end) for line in data.equilibrium_lines) == tuple(
+        (stage.extract, stage.raffinate) for stage in result.stages
+    )
+    assert data.binodal_extract == result.system.binodal_extract_samples
+    assert data.binodal_raffinate == result.system.binodal_raffinate_samples
+
+    candidate = result.minimum_solvent.candidates[
+        result.minimum_solvent.controlling_candidate_index
+    ]
+    stored_tie = candidate.feed_tie_line
+    assert stored_tie is not None
+    candidate_view = build_hunter_nash_chart_data(
+        model.system, result, DiagramOptions(view=DiagramView.FEED_CANDIDATE)
+    )
+    assert [(line.start, line.end) for line in candidate_view.equilibrium_lines] == [
+        (stored_tie.extract, stored_tie.raffinate)
+    ]
+    extensions = [
+        line for line in candidate_view.auxiliary_lines
+        if line.label and "F" in line.label and "extensi" in line.label.lower()
+    ]
+    assert len(extensions) == 1
+    assert extensions[0].start in (stored_tie.extract, stored_tie.raffinate)
+    assert extensions[0].end == result.inputs.feed
+
+
+def test_feed_inside_stored_tie_segment_has_no_candidate_extension(smooth_ternary_inputs):
+    model = make_system(smooth_ternary_inputs)
+    result = make_hunter_nash_result(model.system)
+    measured = model.system.ordered_tie_lines[0]
+    stored_tie = ResolvedTieLine(
+        measured.extract, measured.raffinate, TieLineOrigin.EXPERIMENTAL
+    )
+    candidate = replace(
+        result.minimum_solvent.candidates[0], feed_tie_line=stored_tie
+    )
+    result = replace(
+        result,
+        minimum_solvent=replace(result.minimum_solvent, candidates=(candidate,)),
+    )
+    feed = TernaryComposition(
+        *((left + right) / 2 for left, right in zip(
+            stored_tie.extract.as_tuple(), stored_tie.raffinate.as_tuple(), strict=True
+        ))
+    )
+    result = replace(result, inputs=replace(result.inputs, feed=feed))
+
+    data = build_hunter_nash_chart_data(
+        model.system, result, DiagramOptions(view=DiagramView.FEED_CANDIDATE)
+    )
+
+    assert data.auxiliary_lines == ()

@@ -146,3 +146,61 @@
 - Changes to shared ternary inputs invalidate results from both modes. Plotting
   dependencies load on demand for Android, and PDF export contains only the
   currently active valid mode. Phase 5 does not include Excel export.
+- Phase 5 binodal branches are built only from the explicit solubility-point
+  dataset. Tie-lines independently define extract/raffinate correspondence;
+  each declared endpoint is validated and projected against its named branch.
+  Both datasets are independently editable and required for a calculation.
+- An unreliable estimated plait blocks a plait bridge, not continuation of
+  paired correspondence while both mapped endpoints remain on measured binodal
+  branches. This bounded continuation retains extrapolated provenance; geometry
+  budget exhaustion is a convergence error, not proof of physical infeasibility.
+- Hunter-Nash progress compares successive equilibrium raffinates starting at
+  R1-to-R2. The feed is not an equilibrium raffinate: R1 may contain more solute
+  than the feed because the first stage also receives countercurrent extract.
+  Positive phase flows and stage/column component balances remain mandatory.
+- The Part 3 reference distinguishes twelve solubility points from three measured
+  solute tie pairs (E/R: .56/.44, .40/.29, .18/.12). Missing companion coordinates
+  are inferred, not measured. The academic-correction plan tracks migration of
+  the legacy fixture and internal-pinch Smin integration; neither is complete yet.
+- The ternary equilibrium model exposes local Cartesian polynomial spans of
+  the existing PCHIP compositions, split at correspondence and binodal knots.
+  Plait bridges and partial closures preserve the authoritative query path.
+  This is infrastructure for pinch analysis, not a completed minimum-solvent
+  selector or a certificate of global feasibility. Cubic knot-preimage searches
+  retain an explicit finite-precision policy for repeated roots.
+- Paired polynomial envelope algebra stores N, D and N'D-ND' over the common
+  extract/raffinate domain without dividing at poles. Its academic diagnostic
+  reconstructs the internal candidate near 234.27493 kg/h with positive pinch
+  flows; production candidate discovery and physical Smin selection are still
+  pending and must not be inferred from this diagnostic alone.
+- Higher-degree pinch polynomials use on-demand SymPy rational root isolation
+  of represented float coefficients, with bracketed Brent refinement and
+  controlled numerical errors. This does not certify the intended unrounded
+  physical curve. Fixed-pinch exit audits enumerate branch intersections and
+  keep overall and pinch balances separate; positive balances remain
+  unclassified until reachability and complete minimum selection are checked.
+- Fixed-ray pinch audits bound complete supported branch sides with rational
+  Bernstein polynomials and bounded subdivision. Candidate uncertainty stays
+  inside its supplied root enclosure; overlapping design boundaries and
+  exhausted sign checks remain unresolved. This sufficient geometric barrier
+  assessment is separate from flow validation and is not yet wired into Smin
+  selection. It is evidence about represented polynomials, not a certificate
+  for unrounded experimental data.
+- Exit-chord event records preserve each extract polynomial span and isolate
+  stationary solvent requirements, mixture-intersection poles, zero-solvent
+  and infinite-solvent boundaries separately. Common roots and identically
+  zero polynomials remain explicit evidence; they are not cancelled or treated
+  as physical candidates. Mapping these exit events to paired-family branches
+  and completing minimum-solvent classification remain pending.
+- Hunter-Nash graphical projections consume stored full native binodal branch
+  samples and retained feed-candidate tie lines. They distinguish equilibrium,
+  provisional feed-candidate, target design construction, and balanced integer
+  cascade views; target E1/P/RN must not be mixed with balanced stage flows.
+- External operation point P is a Cartesian difference point, not a physical
+  composition. Plot bounds include it and auxiliary rays without clamping to
+  the ternary triangle. Changing the view only regenerates presentation and
+  coalesces changes while an earlier render is running.
+- The academic Hunter-Nash PDF uses canonical stored projections independently
+  of screen visibility switches, separate solubility/tie tables, and scientific
+  balance residuals with shared tolerances. Until physical selector integration,
+  the feed-only solvent value is explicitly provisional, not certified Smin.

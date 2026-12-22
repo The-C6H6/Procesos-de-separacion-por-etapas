@@ -34,6 +34,7 @@ from destilacion_playstore.features.hunter_nash.presentation.composition_control
 from destilacion_playstore.features.hunter_nash.presentation.procedure import build_procedure
 from destilacion_playstore.features.hunter_nash.presentation.state import (
     DiagramOptions,
+    DiagramView,
     ExtractionMode,
     HunterNashModuleState,
 )
@@ -69,6 +70,7 @@ class HunterNashView:
         self.state = HunterNashModuleState()
         self._active_result = None
         self._chart_request_active = False
+        self._chart_rerender_requested = False
         self._busy = False
         self._capture_revision = 0
         self.name_fields = [
@@ -203,11 +205,25 @@ class HunterNashView:
             "show_hunter_nash": ft.Switch(label="Etapas Hunter–Nash", value=True, on_change=lambda e: self._option_changed(show_hunter_nash=e.control.value)),
         }
         self.diagram_switches["show_hunter_nash"].disabled = True
+        self.diagram_view_dropdown = ft.Dropdown(
+            label="Vista del diagrama",
+            value=DiagramView.BALANCED.value,
+            options=[
+                ft.dropdown.Option(DiagramView.BALANCED.value, "Resultado balanceado"),
+                ft.dropdown.Option(DiagramView.CONSTRUCTION.value, "Construcción con RN objetivo"),
+                ft.dropdown.Option(DiagramView.FEED_CANDIDATE.value, "Candidato de alimentación"),
+            ],
+            dense=True,
+            visible=False,
+            disabled=True,
+            on_select=self._diagram_view_changed,
+        )
         self.diagram_options = ft.ExpansionTile(
             title="Opciones del diagrama",
             controls=_section_controls([
                 ft.Text("Curva binodal · siempre visible", size=12, color=PROCESS_BLUE),
                 ft.Column(list(self.diagram_switches.values()), spacing=8),
+                self.diagram_view_dropdown,
             ]),
             maintain_state=True,
             bgcolor=LAB_PAPER,
@@ -453,6 +469,8 @@ class HunterNashView:
             and self.state.active_result is not None
         )
         self.diagram_switches["show_hunter_nash"].disabled = not valid_hunter_nash_result
+        self.diagram_view_dropdown.visible = self.state.active_mode is ExtractionMode.HUNTER_NASH
+        self.diagram_view_dropdown.disabled = not valid_hunter_nash_result
 
     def _solvent_mode_changed(self) -> None:
         if self.solvent_mode.value == SolventMode.DIRECT.value:
@@ -638,6 +656,13 @@ class HunterNashView:
         values.update(changes)
         self.state.set_diagram_options(DiagramOptions(**values))
 
+    async def _diagram_view_changed(self, event) -> None:
+        self._option_changed(view=DiagramView(event.control.value))
+        if self._chart_request_active:
+            self._chart_rerender_requested = True
+            return
+        await self.request_diagram()
+
     async def _diagram_clicked(self, _=None):
         await self.request_diagram()
 
@@ -689,6 +714,9 @@ class HunterNashView:
             self._chart_request_active = False
             self.diagram_busy = False
             self.diagram_button.disabled = False
+            if self._chart_rerender_requested:
+                self._chart_rerender_requested = False
+                await self.request_diagram()
 
     def _show_diagram(self, image: bytes) -> None:
         viewer = ft.InteractiveViewer(

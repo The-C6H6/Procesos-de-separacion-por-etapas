@@ -760,17 +760,29 @@ def test_tie_line_lookup_marks_controlled_continuation_as_extrapolated(smooth_te
     assert resolved.parameter == pytest.approx(1.1)
 
 
-def test_unreliable_plait_allows_measured_queries_but_rejects_continuation(smooth_ternary_inputs):
+def test_unreliable_plait_allows_only_measured_correspondence_continuation(smooth_ternary_inputs):
     from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
         TernaryEquilibriumModel,
         build_equilibrium_system,
     )
     from destilacion_playstore.core.exceptions import TernaryEquilibriumError
+    from destilacion_playstore.features.hunter_nash.domain.models import TieLineOrigin
 
     model = TernaryEquilibriumModel(build_equilibrium_system(smooth_ternary_inputs))
     assert model.composition_at_parameter(BinodalBranch.EXTRACT, 0.5)
-    with pytest.raises(TernaryEquilibriumError, match="unreliable"):
-        model.composition_at_parameter(BinodalBranch.EXTRACT, 1.1)
+    parameter = 1.1
+    extract = model.composition_at_parameter(BinodalBranch.EXTRACT, parameter)
+    raffinate = model.composition_at_parameter(BinodalBranch.RAFFINATE, parameter)
+    midpoint = TernaryComposition(*(0.3 * a + 0.7 * b for a, b in zip(
+        extract.as_tuple(), raffinate.as_tuple(), strict=True
+    )))
+    resolved = model.tie_line_through(midpoint, TieLineQuery.SEGMENT)
+
+    assert resolved.origin is TieLineOrigin.EXTRAPOLATED
+    assert resolved.parameter == pytest.approx(parameter)
+    measured_upper = min(model._extrapolation_upper(branch) for branch in BinodalBranch)
+    with pytest.raises(TernaryEquilibriumError, match="measured binodal correspondence"):
+        model.composition_at_parameter(BinodalBranch.EXTRACT, measured_upper + 0.01)
 
 
 def test_nonplait_endpoint_continuation_is_linear_and_provenanced(smooth_ternary_inputs):
@@ -1092,7 +1104,11 @@ def test_root_search_applies_residual_tolerance_at_interior_and_upper_knots(smoo
         lambda t: ROOT_RESIDUAL_TOL / 4 + ROOT_RESIDUAL_TOL / 2 * exp(100 * (interior - t))
     )
     upper = model.parameter_values[-1]
-    upper_roots = model._roots(lambda t: ROOT_RESIDUAL_TOL / 2 + 10 * ROOT_RESIDUAL_TOL * (upper - t))
+    upper_roots = model._roots(
+        lambda t: ROOT_RESIDUAL_TOL / 2 + 10 * ROOT_RESIDUAL_TOL * (upper - t),
+        lower=0.0,
+        upper=upper,
+    )
 
     assert any(root == interior for root in interior_roots)
     assert upper_roots[-1] == model.parameter_values[-1]

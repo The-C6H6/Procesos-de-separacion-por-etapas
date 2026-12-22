@@ -1,5 +1,6 @@
 """Audited minimum-solvent discovery and operating-flow resolution."""
 
+from dataclasses import replace
 from math import hypot, isfinite
 from numbers import Real
 
@@ -118,6 +119,7 @@ def calculate_minimum_solvent(
                 CandidateStatus.REJECTED,
                 extract=emax,
                 rejection_reason=CandidateRejectionReason.INVALID_GEOMETRY,
+                feed_tie_line=tie_line,
             )
             if not any(_same_candidate(old, emax, None, None) for old in candidates):
                 candidates.append(candidate)
@@ -131,6 +133,7 @@ def calculate_minimum_solvent(
                 CandidateStatus.REJECTED,
                 extract=emax,
                 rejection_reason=CandidateRejectionReason.INVALID_GEOMETRY,
+                feed_tie_line=tie_line,
             )
             if not any(_same_candidate(old, emax, None, None) for old in candidates):
                 candidates.append(candidate)
@@ -142,6 +145,7 @@ def calculate_minimum_solvent(
                 CandidateStatus.REJECTED,
                 extract=emax,
                 rejection_reason=CandidateRejectionReason.PARALLEL_LINES,
+                feed_tie_line=tie_line,
             )
             if not any(_same_candidate(old, emax, None, None) for old in candidates):
                 candidates.append(candidate)
@@ -255,6 +259,7 @@ def calculate_minimum_solvent(
                         residual_kg_h=float(residual),
                     )
 
+        candidate = replace(candidate, feed_tie_line=tie_line)
         mixture_for_dedup = candidate.external_mixture
         if candidate.mixture is not None:
             mixture_for_dedup = ternary_to_cartesian(candidate.mixture)

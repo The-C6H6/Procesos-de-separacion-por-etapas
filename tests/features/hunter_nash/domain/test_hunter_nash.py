@@ -305,29 +305,39 @@ def test_stage_count_safeguard_is_enforced(solver_case, monkeypatch):
         module._step_stages(model, TernaryComposition(0.5, 0.3, 0.2), e1, target, operating)
 
 
-def test_stepping_rejects_progress_loss_and_missing_forward_intersection(solver_case, monkeypatch):
-    module, model, inputs, target = solver_case
+def test_stepping_rejects_missing_forward_intersection(solver_case, monkeypatch):
+    module, model, _, target = solver_case
     e1 = TernaryComposition(0.6, 0.2, 0.2)
     same_solute = ResolvedTieLine(e1, TernaryComposition(0.6, 0.1, 0.3), TieLineOrigin.INTERPOLATED)
     monkeypatch.setattr(model, "tie_line_through", lambda *args: same_solute)
-    with pytest.raises(UnreachableRaffinateTargetError, match="lost extraction progress"):
-        module._step_stages(model, TernaryComposition(0.5, 0.3, 0.2), e1, target, CartesianPoint(0.5, 0.0))
-
-    progressing = ResolvedTieLine(e1, TernaryComposition(0.4, 0.2, 0.4), TieLineOrigin.INTERPOLATED)
-    monkeypatch.setattr(model, "tie_line_through", lambda *args: progressing)
     monkeypatch.setattr(model, "branch_intersections", lambda *args, **kwargs: ())
     with pytest.raises(UnreachableRaffinateTargetError, match="no physically forward"):
         module._step_stages(model, TernaryComposition(0.5, 0.3, 0.2), e1, target, CartesianPoint(0.5, 0.0))
 
 
-def test_first_raffinate_progress_is_measured_from_feed_boundary(solver_case, monkeypatch):
+def test_progress_loss_after_first_stage_is_still_rejected(solver_case, monkeypatch):
     module, model, inputs, target = solver_case
     e1 = TernaryComposition(0.6, 0.2, 0.2)
-    # R1 improves relative to E1 but worsens relative to R0=F.
-    tie = ResolvedTieLine(e1, TernaryComposition(0.45, 0.2, 0.35), TieLineOrigin.EXPERIMENTAL)
-    monkeypatch.setattr(model, "tie_line_through", lambda *args: tie)
+    e2 = TernaryComposition(0.58, 0.22, 0.2)
+    ties = iter((
+        ResolvedTieLine(e1, TernaryComposition(0.45, 0.2, 0.35), TieLineOrigin.EXPERIMENTAL, parameter=0.3),
+        ResolvedTieLine(e2, TernaryComposition(0.46, 0.2, 0.34), TieLineOrigin.EXPERIMENTAL, parameter=0.4),
+    ))
+    calls = []
+    monkeypatch.setattr(model, "tie_line_through", lambda *args: calls.append(args) or next(ties))
+    xy_r1 = ternary_to_cartesian(TernaryComposition(0.45, 0.2, 0.35))
+    xy_e2 = ternary_to_cartesian(e2)
+    operating = CartesianPoint(xy_r1.x + 2 * (xy_e2.x - xy_r1.x), xy_r1.y + 2 * (xy_e2.y - xy_r1.y))
+    monkeypatch.setattr(
+        model,
+        "branch_intersections",
+        lambda *args, **kwargs: (
+            BranchIntersection(BinodalBranch.EXTRACT, e2, 0.0, 0.5, TieLineOrigin.EXPERIMENTAL),
+        ),
+    )
     with pytest.raises(UnreachableRaffinateTargetError, match="lost extraction progress"):
-        module._step_stages(model, inputs.feed, e1, target, CartesianPoint(0.5, 0.0))
+        module._step_stages(model, inputs.feed, e1, target, operating)
+    assert len(calls) == 2
 
 
 def test_tie_line_extract_must_match_current_stage_extract(solver_case, monkeypatch):
@@ -425,7 +435,7 @@ def test_part3_integer_cascade_is_reconciled_before_flow_reconstruction(part3_ac
     assert result.target_raffinate.a == pytest.approx(0.10)
     assert result.achieved_raffinate == result.stages[-1].raffinate
     assert result.achieved_raffinate != result.target_raffinate
-    assert result.minimum_solvent.controlling_kg_h == pytest.approx(462.008086, abs=1e-5)
+    assert result.minimum_solvent.controlling_kg_h == pytest.approx(462.5529451168801, abs=1e-5)
     assert result.operating_solvent_kg_h == pytest.approx(
         1.5 * result.minimum_solvent.controlling_kg_h, abs=1e-8
     )

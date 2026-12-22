@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from destilacion_playstore.features.hunter_nash.domain.models import (
@@ -9,6 +11,10 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     TernaryEquilibriumSystem,
     TernarySystemInputs,
     TieLineOrderingAudit,
+)
+from destilacion_playstore.features.hunter_nash.domain.equilibrium import (
+    TernaryEquilibriumModel,
+    build_equilibrium_system,
 )
 
 
@@ -115,3 +121,28 @@ def part3_academic_inputs() -> TernarySystemInputs:
         ),
         explicit_plait_point=TernaryComposition(0.575, 0.185, 0.24),
     )
+
+
+@pytest.fixture
+def measured_part3_model(part3_academic_inputs):
+    pairs = (
+        (
+            (0.56, 0.37180346167781364, 0.0681965383221863),
+            (0.44, 0.041479478735121, 0.518520521264879),
+        ),
+        ((0.40, 0.57, 0.03), (0.29, 0.01896971068922984, 0.6910302893107702)),
+        (
+            (0.18, 0.806, 0.014),
+            (0.12, 0.005641851367580186, 0.8743581486324198),
+        ),
+    )
+    corrected = replace(
+        part3_academic_inputs,
+        solubility_points=part3_academic_inputs.solubility_points[:-1],
+        tie_lines=tuple(
+            ExperimentalTieLine(TernaryComposition(*extract), TernaryComposition(*raffinate))
+            for extract, raffinate in pairs
+        ),
+        explicit_plait_point=None,
+    )
+    return TernaryEquilibriumModel(build_equilibrium_system(corrected))

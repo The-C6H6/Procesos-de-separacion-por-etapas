@@ -26,6 +26,7 @@ from .models import (
     CartesianLine,
     CartesianPoint,
     ComponentRole,
+    HunterNashDesignConstruction,
     HunterNashInputs,
     HunterNashResult,
     HunterNashStage,
@@ -258,7 +259,8 @@ def _step_stages(
     current_extract = first_extract
     stages: list[HunterNashStage] = []
     seen = {ternary_to_cartesian(first_extract)}
-    previous_raffinate_fraction = _role_fraction(model, feed)
+    # The first raffinate also receives countercurrent extract, so feed is not R0.
+    previous_raffinate_fraction = None
     for number in range(1, MAX_HUNTER_NASH_STAGES + 1):
         tie = model.tie_line_through(current_extract, TieLineQuery.SEGMENT)
         equilibrium_residual = _composition_distance(current_extract, tie.extract)
@@ -267,7 +269,10 @@ def _step_stages(
                 "Resolved equilibrium tie line does not contain the current extract point"
             )
         raffinate_fraction = _role_fraction(model, tie.raffinate)
-        if raffinate_fraction >= previous_raffinate_fraction - PROGRESS_TOL:
+        if (
+            previous_raffinate_fraction is not None
+            and raffinate_fraction >= previous_raffinate_fraction - PROGRESS_TOL
+        ):
             raise UnreachableRaffinateTargetError("Hunter-Nash raffinate stepping lost extraction progress")
         is_final = (
             number == fixed_stage_count
@@ -433,6 +438,10 @@ def solve_hunter_nash(
     target = locate_target_raffinate(model, inputs)
     initial = _build_initial_construction(model, inputs, target)
     stages = _step_stages(model, inputs.feed, initial.first_extract, target, initial.operating_point)
+    design_construction = HunterNashDesignConstruction(
+        target, initial.mixture, initial.first_extract, initial.operating_point, stages
+    )
+    construction_reconciled = False
     final_fraction = _role_fraction(model, stages[-1].raffinate)
     target_fraction = _role_fraction(model, target)
     if abs(final_fraction - target_fraction) > ROOT_RESIDUAL_TOL:
@@ -550,6 +559,12 @@ def solve_hunter_nash(
         if reconciled is None:
             raise UnreachableRaffinateTargetError("No physical self-consistent integer-stage cascade reaches the requested raffinate target")
         initial, stages = reconciled
+        construction_reconciled = (
+            initial.mixture != design_construction.mixture
+            or initial.first_extract != design_construction.first_extract
+            or initial.operating_point != design_construction.operating_point
+            or stages != design_construction.stages
+        )
     stages = reconstruct_stage_flows(inputs, initial.operating_solvent_kg_h, stages)
     first_stage = stages[0]
     final_stage = stages[-1]
@@ -586,6 +601,11 @@ def solve_hunter_nash(
         raise TernaryGeometryError("Overall Hunter-Nash column balances exceed configured tolerance")
     warnings = list(model.system.warnings)
     warnings.extend(initial.minimum_solvent.warnings)
+    if construction_reconciled:
+        warnings.append(
+            "La construcción inicial basada en el refinado objetivo difiere de la cascada "
+            "reconciliada con etapas enteras; ambas se conservan en el resultado."
+        )
     if any(stage.tie_line_origin is TieLineOrigin.EXTRAPOLATED for stage in stages):
         warnings.append("One or more equilibrium tie lines were obtained by controlled extrapolation.")
     return HunterNashResult(
@@ -601,4 +621,5 @@ def solve_hunter_nash(
         tuple(dict.fromkeys(warnings)),
         overall_global_residual,
         overall_component_residuals,
+        design_construction,
     )

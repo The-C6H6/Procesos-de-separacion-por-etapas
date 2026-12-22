@@ -165,6 +165,44 @@ def test_diagram_render_discards_png_when_its_cache_key_changes(monkeypatch, cha
     asyncio.run(scenario())
 
 
+def test_diagram_view_change_during_render_schedules_latest_view(monkeypatch) -> None:
+    async def scenario():
+        view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+        chart_data = __import__("destilacion_playstore.features.hunter_nash.presentation.chart_data", fromlist=["*"])
+        monkeypatch.setattr(chart_data, "build_single_stage_chart_data", lambda result, options: options)
+        view.state.update_shared_capture(object(), signature="shared")
+        view.state.accept_shared_model(SimpleNamespace(system=object()))
+        view.state.switch_mode("single_stage")
+        view.state.update_mode_signature(view.state.active_mode, "mode")
+        view.state.store_result(view.state.active_mode, object())
+        view._active_result = view.state.active_result
+        started, release = asyncio.Event(), asyncio.Event()
+        renders, shown = [], []
+        view._show_diagram = shown.append
+
+        async def slow_first_render(function, data, options):
+            renders.append(options.view.value)
+            if len(renders) == 1:
+                started.set()
+                await release.wait()
+                return b"stale-png"
+            return b"latest-png"
+
+        monkeypatch.setattr(asyncio, "to_thread", slow_first_render)
+        first = asyncio.create_task(view.request_diagram())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        view.diagram_view_dropdown.value = "construction"
+        await view._diagram_view_changed(SimpleNamespace(control=view.diagram_view_dropdown))
+        release.set()
+        await first
+
+        assert renders == ["balanced", "construction"]
+        assert shown == [b"latest-png"]
+        assert view.state.cached_chart_image == b"latest-png"
+
+    asyncio.run(scenario())
+
+
 def test_view_layout_contains_explicit_role_controls_and_no_database_dependency() -> None:
     view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
     assert len(view.role_dropdowns) == 3
@@ -355,6 +393,33 @@ def test_input_sections_wrap_content_with_consistent_spacing_and_padding() -> No
     assert view.control.content.controls[5].spacing == 12
     switches = view.diagram_options.controls[0].content.controls[1]
     assert switches.spacing == 8
+    assert not view.diagram_view_dropdown.visible
+    view.select_mode("hunter_nash")
+    assert view.diagram_view_dropdown.visible
+
+
+def test_diagram_view_selection_invalidates_only_chart_cache_and_rerenders_stored_result(monkeypatch) -> None:
+    view = HunterNashView(_UseCase(), _UseCase(), _UseCase(), on_back=lambda: None)
+    result = object()
+    view.state.update_shared_capture(object(), signature="shared")
+    view.state.accept_shared_model(object())
+    view.state.update_mode_signature("hunter_nash", "inputs")
+    view.state.switch_mode("hunter_nash")
+    view.state.store_result("hunter_nash", result)
+    view.state.cache_chart_image(b"old-chart")
+    calls = []
+
+    async def rerender():
+        calls.append(view.state.active_result)
+
+    monkeypatch.setattr(view, "request_diagram", rerender)
+    view.diagram_view_dropdown.value = "construction"
+    asyncio.run(view._diagram_view_changed(SimpleNamespace(control=view.diagram_view_dropdown)))
+
+    assert view.state.diagram_options.view.value == "construction"
+    assert view.state.active_result is result
+    assert view.state.cached_chart_image is None
+    assert calls == [result]
 
 
 def test_mode_switch_restores_independent_input_values_and_common_change_stales_both(monkeypatch) -> None:

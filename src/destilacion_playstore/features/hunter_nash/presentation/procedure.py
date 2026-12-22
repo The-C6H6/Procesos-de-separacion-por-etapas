@@ -11,6 +11,10 @@ from destilacion_playstore.features.hunter_nash.domain.models import (
     TernaryEquilibriumSystem,
     TieLineOrigin,
 )
+from destilacion_playstore.features.hunter_nash.domain.tolerances import (
+    BALANCE_ABS_TOL_KG_H,
+    BALANCE_REL_TOL,
+)
 
 
 _ORIGIN_LABELS = {
@@ -22,6 +26,13 @@ _ROLE_LABELS = {
     ComponentRole.SOLUTE: "Soluto",
     ComponentRole.EXTRACTION_SOLVENT: "Solvente de extracción",
     ComponentRole.CARRIER: "Portador",
+}
+_WARNING_TRANSLATIONS = {
+    "Plait-point estimate is unreliable; terminal continuation is unavailable":
+        "La estimación del punto de pliegue no es confiable; la continuación terminal no está disponible.",
+    "One or more equilibrium tie lines were obtained by controlled extrapolation.":
+        "Una o más líneas de reparto del escalonamiento se obtuvieron mediante extrapolación controlada.",
+    "Controlled extrapolation was used.": "Se utilizó extrapolación controlada.",
 }
 
 
@@ -71,7 +82,7 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
             f"parámetro de cierre almacenado: {system.plait_closure_parameter!r}.",
         ))
         if binodal_audit.warnings:
-            common.append("Advertencias de la curva: " + " ".join(binodal_audit.warnings))
+            common.append("Advertencias de la curva: " + " ".join(_WARNING_TRANSLATIONS.get(item, item) for item in binodal_audit.warnings))
 
     common.extend((
         "## Líneas de reparto experimentales",
@@ -93,7 +104,7 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
         "El orden conserva cada par extracto–refinado como una sola observación.",
     ))
     if audit.warnings:
-        common.append("Advertencias de ordenamiento: " + " ".join(audit.warnings))
+        common.append("Advertencias de ordenamiento: " + " ".join(_WARNING_TRANSLATIONS.get(item, item) for item in audit.warnings))
 
     if system.tie_line_projection_audit:
         common.append("Auditoría almacenada de proyección de extremos a las ramas:")
@@ -135,9 +146,8 @@ def _common_sections(system: TernaryEquilibriumSystem) -> tuple[str, ...]:
 
     common.extend((
         "## Interpolación y extrapolación",
-        "Dentro del intervalo experimental se usa la interpolación paramétrica PCHIP de las ramas extracto y refinado. "
-        "Fuera del intervalo solo se admite la continuación lineal terminal acotada por el dominio físico; "
-        "cada resultado conserva su procedencia.",
+        "Dentro del intervalo experimental se usa interpolación paramétrica PCHIP. La correspondencia medida puede "
+        "continuar sobre las ramas PCHIP medidas; cada resultado conserva su procedencia.",
     ))
     common.extend(
         f"- Línea de reparto de la fila {index}: **experimental**."
@@ -179,16 +189,21 @@ def _single_stage_procedure(result: SingleStageResult) -> tuple[str, ...]:
 
 
 def _minimum_solvent_lines(minimum: MinimumSolventResult) -> tuple[str, ...]:
+    candidate = minimum.candidates[minimum.controlling_candidate_index]
     lines = [
-        "## Solvente mínimo",
-        f"$S_{{min}}$ efectivo = **{minimum.controlling_kg_h:.4f} kg/h**, "
-        f"controlado por el candidato aplicable {minimum.controlling_candidate_index + 1}.",
+        "## Candidato de alimentación; selector físico pendiente",
+        f"Flujo almacenado del candidato de alimentación: {minimum.controlling_kg_h:.6f} kg/h. "
+        "Este valor no certifica el mínimo global físico Smin.",
+        "La construcción metodológica busca Mmin en la intersección F–S con Emax–RN y usa "
+        "S/F = |F−Mmin|/|Mmin−S|; esta capa de presentación no resuelve una intersección nueva.",
+        f"Candidato controlador registrado #{minimum.controlling_candidate_index + 1}; "
+        f"Mmin = {_composition(candidate.mixture)}; Emax = {_composition(candidate.extract)}.",
     ]
     for index, candidate in enumerate(minimum.candidates, start=1):
         if candidate.status is CandidateStatus.APPLICABLE:
             lines.append(
-                f"- Candidato {index}: aplicable; S = {candidate.solvent_flow_kg_h:.4f} kg/h; "
-                f"residuo = {candidate.residual_kg_h:.6f} kg/h; "
+                f"- Candidato {index}: aplicable; flujo = {candidate.solvent_flow_kg_h:.6f} kg/h; "
+                f"residuo = {candidate.residual_kg_h:.3e} kg/h; "
                 f"extracto = {_composition(candidate.extract)}; mezcla = {_composition(candidate.mixture)}."
             )
         else:
@@ -200,37 +215,47 @@ def _minimum_solvent_lines(minimum: MinimumSolventResult) -> tuple[str, ...]:
 
 def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
     inputs = result.inputs
-    mode = "directo" if inputs.solvent_mode.value == "direct" else "múltiplo de Smin"
+    mode = "directo" if inputs.solvent_mode.value == "direct" else "múltiplo del candidato provisional"
     solute_key = result.system.inputs.roles.key_for(ComponentRole.SOLUTE).value
+    threshold = max(
+        BALANCE_ABS_TOL_KG_H,
+        BALANCE_REL_TOL * (inputs.feed_flow_kg_h + result.operating_solvent_kg_h),
+    )
     parts = [
-        "## Balances de materia",
+        "## Entradas y solvente operativo",
         f"Alimentación F = {inputs.feed_flow_kg_h:.4f} kg/h; composición: {_composition(inputs.feed)}.",
         f"Solvente operativo ({mode}) = {result.operating_solvent_kg_h:.4f} kg/h; "
         f"composición: {_composition(inputs.solvent)}.",
-        *_balance_lines(
-            result.overall_global_balance_residual_kg_h,
-            result.overall_component_balance_residuals_kg_h,
-        ),
         *_minimum_solvent_lines(result.minimum_solvent),
-        "## Construcción M, E₁ y P",
-        "Smin se evalúa contra el objetivo solicitado R_N. M se obtiene por balance entre F y S; "
-        "después, la recta M–R_N alcanzado se prolonga hasta la rama del extracto para obtener E₁.",
-        "El punto fijo de operación usa el refinado alcanzado: $P=(S-R_N^{alcanzado})\\cap(F-E_1)$ "
-        "y se reutiliza en cada etapa.",
-        f"R_N se ubicó sobre la rama de refinado usando la fracción objetivo "
-        f"{inputs.target_raffinate_solute_fraction:.5f} del componente declarado como soluto ({solute_key}).",
-        f"$S_{{min}}={result.minimum_solvent.controlling_kg_h:.4f}$ kg/h; "
-        f"S operativo = {result.operating_solvent_kg_h:.4f} kg/h.",
-        f"M: {_composition(result.mixture)}.",
-        f"E₁: {_composition(result.first_extract)}.",
-        f"R_N objetivo: {_composition(result.target_raffinate)}; fracción objetivo del soluto = "
+        "## Construcción balanceada de M y E1",
+        "M usa el balance ponderado almacenado de F y S. E1 y RN se toman de la cascada balanceada.",
+        f"M: {_composition(result.mixture)}; operandos F = {inputs.feed_flow_kg_h:.4f} kg/h y "
+        f"S = {result.operating_solvent_kg_h:.4f} kg/h.",
+        f"Balance ponderado: M = (F zF + S zS)/(F + S) = {_composition(result.mixture)}.",
+        f"E1 balanceado: {_composition(result.first_extract)}.",
+        f"RN objetivo: {_composition(result.target_raffinate)}; fracción objetivo del soluto = "
         f"{inputs.target_raffinate_solute_fraction:.5f}.",
-        "Se reconcilia el objetivo solicitado con la cascada entera almacenada, sin ajustar ni interpolar una etapa.",
-        f"R_N alcanzado: {_composition(result.achieved_raffinate)} (refinado de la última etapa completa).",
-        "E1 y P utilizan el refinado alcanzado para cerrar los balances de la cascada completa.",
-        f"P (coordenadas cartesianas): x={result.operating_point.x:.6f}, y={result.operating_point.y:.6f}.",
-        "## Escalonamiento Hunter–Nash",
+        f"RN alcanzado: {_composition(result.achieved_raffinate)}; es el refinado de la última etapa completa.",
     ]
+    if result.design_construction is None:
+        parts.extend(("## Construcción objetivo", "La construcción objetivo no está disponible en el resultado almacenado."))
+    else:
+        construction = result.design_construction
+        parts.extend((
+            "## Construcción objetivo",
+            f"E1 objetivo: {_composition(construction.first_extract)}.",
+            f"P objetivo (coordenadas cartesianas): x={construction.operating_point.x:.6f}, "
+            f"y={construction.operating_point.y:.6f}.",
+            f"RN objetivo de la construcción: {_composition(construction.target_raffinate)}.",
+        ))
+    parts.extend((
+        "## Punto externo y diferencia",
+        f"P balanceado almacenado (coordenadas cartesianas, no composición ternaria): "
+        f"x={result.operating_point.x:.6f}, y={result.operating_point.y:.6f}.",
+        f"E1 balanceado: {_composition(result.first_extract)}; RN alcanzado: {_composition(result.achieved_raffinate)}.",
+        f"Tolerancia de balance compartida: {threshold:.3e} kg/h.",
+        "## Etapas enteras balanceadas",
+    ))
     for stage in result.stages:
         origin = _ORIGIN_LABELS[stage.tie_line_origin]
         parts.extend((
@@ -238,7 +263,7 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
             f"Equilibrio E_{stage.number}: {_composition(stage.extract)} → "
             f"R_{stage.number}: {_composition(stage.raffinate)}.",
             f"Línea de reparto: **{origin}**; parámetro = {stage.tie_line_parameter:.6f}; "
-            f"residuo de equilibrio = {stage.equilibrium_residual:.6g}.",
+            f"residuo de equilibrio = {stage.equilibrium_residual:.3e}.",
         ))
         if stage.extract_flow_kg_h is not None and stage.raffinate_flow_kg_h is not None:
             parts.append(
@@ -247,8 +272,8 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
             )
             parts.append(
                 "Residuos de balance A/B/C: "
-                + ", ".join(f"{value:.6f} kg/h" for value in stage.residuals_kg_h)
-                + f"; global = {stage.global_balance_residual_kg_h:.6f} kg/h."
+                + ", ".join(f"{value:.3e} kg/h" for value in stage.residuals_kg_h)
+                + f"; global = {stage.global_balance_residual_kg_h:.3e} kg/h."
             )
         if not stage.is_final:
             parts.extend((
@@ -256,20 +281,25 @@ def _hunter_nash_procedure(result: HunterNashResult) -> tuple[str, ...]:
                 f"siguiente extracto = {_composition(stage.next_extract)}.",
                 f"P = ({stage.operating_point.x:.6f}, {stage.operating_point.y:.6f}); "
                 f"parámetro de intersección = {stage.operating_line_parameter:.6f}; "
-                f"residuo geométrico = {stage.geometric_residual:.6g}.",
+                f"residuo geométrico = {stage.geometric_residual:.3e}.",
             ))
     parts.extend((
-        "## Convención de etapas enteras",
+        "## Conteo de etapas enteras",
         f"Se cuentan **{result.stage_count} etapas completas**. El conteo se detiene en la primera etapa cuyo refinado "
         "alcanza o cruza la fracción objetivo de soluto en R_N; no se interpola una fracción de etapa ni se informa "
         "un número fraccionario de etapas.",
+        "## Auditoría global almacenada",
+        f"Residuo global: {result.overall_global_balance_residual_kg_h:.3e} kg/h; residuos ABC: "
+        + ", ".join(f"{value:.3e}" for value in result.overall_component_balance_residuals_kg_h)
+        + " kg/h.",
+        f"Umbral compartido: {threshold:.3e} kg/h.",
         *_warning_lines((*result.system.warnings, *result.minimum_solvent.warnings, *result.warnings)),
     ))
     return tuple(parts)
 
 
 def _warning_lines(warnings: tuple[str, ...]) -> tuple[str, ...]:
-    unique = tuple(dict.fromkeys(warnings))
+    unique = tuple(dict.fromkeys(_WARNING_TRANSLATIONS.get(item, item) for item in warnings))
     if not unique:
         return ("Advertencias: ninguna.",)
     return ("Advertencias:", *(f"- {warning}" for warning in unique))

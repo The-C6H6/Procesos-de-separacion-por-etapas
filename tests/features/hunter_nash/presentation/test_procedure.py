@@ -152,28 +152,27 @@ def test_hunter_nash_screen_and_pdf_procedures_include_full_academic_audit(smoot
             "## Orden experimental",
             "## Punto de pliegue",
             "## Interpolación y extrapolación",
-            "## Balances de materia",
-            "## Solvente mínimo",
-            "## Construcción M, E₁ y P",
-            "## Escalonamiento Hunter–Nash",
-            "## Convención de etapas enteras",
+            "## Candidato de alimentación; selector físico pendiente",
+            "## Construcción balanceada de M y E1",
+            "## Construcción objetivo",
+            "## Punto externo y diferencia",
+            "## Etapas enteras balanceadas",
+            "## Conteo de etapas enteras",
+            "## Auditoría global almacenada",
         ):
             assert section in output
         assert "Soluto: **B**" in output
-        assert "S_{min}" in output
-        assert "E_1" in output and "P" in output and "R_N" in output
+        assert "Smin" in output
+        assert "E_1" in output and "P" in output and "RN" in output
         assert "Etapa 1" in output and "Etapa 2" in output
         assert "2 etapas" in output
         assert "experimental" in output and "extrapolada" in output
-        assert "Controlled extrapolation was used." in output
-        assert "0.001000" in output
-        assert "rama de refinado" in output
-        assert "componente declarado como soluto (B)" in output
-        assert "0.20000" in output
-        assert "R_N objetivo" in output
-        assert "R_N alcanzado" in output
-        assert "reconcili" in output
-        assert "E1 y P utilizan el refinado alcanzado" in output
+        assert "Se utilizó extrapolación controlada." in output
+        assert "1.000e-03" in output
+        assert "selector físico pendiente" in output
+        assert "RN objetivo" in output and "RN alcanzado" in output
+        assert "P balanceado almacenado (coordenadas cartesianas" in output
+        assert "continuación lineal terminal" not in output.lower()
 
     assert "visibilidad académica completa" in pdf
 
@@ -184,8 +183,8 @@ def test_hunter_nash_procedure_does_not_assign_target_to_e1_or_operating_point(s
     procedure = build_procedure(result)
     achieved = "A={:.4f}, B={:.4f}, C={:.4f}".format(*result.achieved_raffinate.as_tuple())
     target = "A={:.4f}, B={:.4f}, C={:.4f}".format(*result.target_raffinate.as_tuple())
-    assert f"R_N alcanzado: {achieved}" in procedure
-    assert f"R_N objetivo: {target}" in procedure
+    assert f"RN alcanzado: {achieved}" in procedure
+    assert f"RN objetivo: {target}" in procedure
     assert f"refinado alcanzado: {target}" not in procedure
 
 

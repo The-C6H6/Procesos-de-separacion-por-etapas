@@ -1,16 +1,21 @@
 """Parametric ternary binodal and tie-line equilibrium model."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import hypot, isfinite
 from typing import Callable
 from numbers import Real
 
 import numpy as np
+from numpy.polynomial import Polynomial
 from scipy.interpolate import PchipInterpolator
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
-from destilacion_playstore.core.exceptions import TernaryEquilibriumError, TernaryGeometryError
+from destilacion_playstore.core.exceptions import (
+    ConvergenceError,
+    TernaryEquilibriumError,
+    TernaryGeometryError,
+)
 
 from .geometry import (
     point_on_segment,
@@ -35,6 +40,14 @@ from .models import (
 )
 from .ordering import order_tie_lines
 from .binodal_ordering import order_solubility_points
+from .polynomial_geometry import (
+    CartesianPolynomialSpan,
+    _cartesian_coefficients,
+    _outer_local_coefficients,
+    _poly_in_z,
+    _preimage_breaks,
+    compose_local_polynomials,
+)
 from .tolerances import (
     COMPOSITION_TOL,
     BINODAL_ENDPOINT_DISTANCE_TOL,
@@ -51,6 +64,10 @@ from .tolerances import (
     ROOT_PARAMETER_SNAP_TOL,
 )
 from .validation import validate_system_inputs
+
+
+_MEASURED_GEOMETRY_MAX_NODES = 512
+_MEASURED_GEOMETRY_TOL = 1e-6
 
 
 def _xy(composition: TernaryComposition) -> tuple[float, float]:
@@ -82,6 +99,116 @@ def _segments_cross(a, b, c, d) -> bool:
             (second_a, c, d, a), (second_b, c, d, b),
         )
     )
+
+
+def _segments_cross_filtered(
+    first_segments: tuple,
+    second_segments: tuple,
+    *,
+    pair_filter: Callable[[int, int], bool] | None = None,
+) -> bool:
+    """Prune disjoint segment pairs by bounding boxes before exact geometry checks."""
+    if not first_segments or not second_segments:
+        return False
+
+    def bounds(segments: tuple) -> np.ndarray:
+        coordinates = np.asarray(segments, dtype=float)
+        starts, ends = coordinates[:, 0, :], coordinates[:, 1, :]
+        return np.column_stack(
+            (
+                np.minimum(starts[:, 0], ends[:, 0]) - COORDINATE_TOL,
+                np.maximum(starts[:, 0], ends[:, 0]) + COORDINATE_TOL,
+                np.minimum(starts[:, 1], ends[:, 1]) - COORDINATE_TOL,
+                np.maximum(starts[:, 1], ends[:, 1]) + COORDINATE_TOL,
+            )
+        )
+
+    first_bounds = bounds(first_segments)
+    second_bounds = bounds(second_segments)
+    for first_index, first_segment in enumerate(first_segments):
+        first_box = first_bounds[first_index]
+        possible = np.flatnonzero(
+            (second_bounds[:, 0] <= first_box[1])
+            & (second_bounds[:, 1] >= first_box[0])
+            & (second_bounds[:, 2] <= first_box[3])
+            & (second_bounds[:, 3] >= first_box[2])
+        )
+        for second_index in possible:
+            second_index = int(second_index)
+            if pair_filter is not None and not pair_filter(first_index, second_index):
+                continue
+            if _segments_cross(*first_segment, *second_segments[second_index]):
+                return True
+    return False
+
+
+def _adaptive_parameter_samples(
+    curves: tuple[Callable[[float], tuple[float, float]], ...],
+    seed_parameters: tuple[float, ...],
+    *,
+    tolerance: float,
+    max_nodes: int,
+    max_depth: int,
+) -> tuple[float, ...]:
+    """Subdivide parameter intervals until sampled curves are locally flat enough."""
+    parameters = sorted(set(float(value) for value in seed_parameters))
+    if len(parameters) < 2 or max_nodes < len(parameters):
+        raise ConvergenceError("could not validate measured continuation: geometry budget exhausted")
+    cache: dict[tuple[int, float], tuple[float, float]] = {}
+
+    def evaluate(curve_index: int, parameter: float) -> tuple[float, float]:
+        key = (curve_index, parameter)
+        if key not in cache:
+            cache[key] = curves[curve_index](parameter)
+        return cache[key]
+
+    required: set[float] = set(parameters)
+
+    def refine(left: float, right: float, depth: int) -> None:
+        midpoint = (left + right) / 2.0
+        quarter = left + (right - left) / 4.0
+        three_quarter = left + 3.0 * (right - left) / 4.0
+        probes = (quarter, midpoint, three_quarter)
+        needs_refinement = False
+        for curve_index in range(len(curves)):
+            start = np.asarray(evaluate(curve_index, left))
+            end = np.asarray(evaluate(curve_index, right))
+            delta = end - start
+            length = float(np.linalg.norm(delta))
+            if length <= COORDINATE_TOL:
+                deviations = [
+                    float(np.linalg.norm(np.asarray(evaluate(curve_index, value)) - start))
+                    for value in probes
+                ]
+            else:
+                deviations = [
+                    abs(
+                        float(
+                            delta[0] * (evaluate(curve_index, value)[1] - start[1])
+                            - delta[1] * (evaluate(curve_index, value)[0] - start[0])
+                        )
+                    ) / length
+                    for value in probes
+                ]
+            if max(deviations, default=0.0) > tolerance:
+                needs_refinement = True
+                break
+            first = np.asarray(evaluate(curve_index, midpoint)) - np.asarray(evaluate(curve_index, quarter))
+            second = np.asarray(evaluate(curve_index, three_quarter)) - np.asarray(evaluate(curve_index, midpoint))
+            if float(np.dot(first, second)) < -COORDINATE_TOL**2:
+                needs_refinement = True
+                break
+        if not needs_refinement:
+            return
+        if depth >= max_depth or len(required) + 1 > max_nodes:
+            raise ConvergenceError("could not validate measured continuation: geometry budget exhausted")
+        required.add(midpoint)
+        refine(left, midpoint, depth + 1)
+        refine(midpoint, right, depth + 1)
+
+    for left, right in zip(parameters, parameters[1:]):
+        refine(left, right, 0)
+    return tuple(sorted(required))
 
 
 def _closure_crosses_opposite_branch(
@@ -453,6 +580,7 @@ class TernaryEquilibriumModel:
         }
         self._validated_plait_closures: set[BinodalBranch] = set()
         self._endpoint_bounds_cache: dict[tuple[BinodalBranch, str], float] = {}
+        self._measured_correspondence_upper_cache: float | None = None
         if self._plait_closure_parameter is not None:
             closure_paths = {}
             for branch in BinodalBranch:
@@ -515,6 +643,28 @@ class TernaryEquilibriumModel:
             ):
                 raise TernaryEquilibriumError("The two plait closure paths cross")
 
+        drawing_samples = {}
+        for branch in BinodalBranch:
+            branch_curve = self._branches[branch]
+            parameters = sorted(
+                set(float(value) for value in np.linspace(0.0, 1.0, INTERPOLATION_VALIDATION_SAMPLES))
+                | set(float(value) for value in branch_curve.first.x)
+                | set(float(value) for value in branch_curve.second.x)
+            )
+            samples = [self._branch_composition(branch, parameter) for parameter in parameters]
+            branch_points = (
+                system.binodal_ordering_audit.extract_branch_points
+                if branch is BinodalBranch.EXTRACT
+                else system.binodal_ordering_audit.raffinate_branch_points
+            )
+            samples[0], samples[-1] = branch_points[0], branch_points[-1]
+            drawing_samples[branch] = tuple(samples)
+        self.system = replace(
+            system,
+            binodal_extract_samples=drawing_samples[BinodalBranch.EXTRACT],
+            binodal_raffinate_samples=drawing_samples[BinodalBranch.RAFFINATE],
+        )
+
     def _make_branch(self, points: tuple[TernaryComposition, ...]) -> _Branch:
         arrays = np.asarray([point.as_tuple() for point in points], dtype=float)
         parameters = np.asarray(_arc_parameters(points), dtype=float)
@@ -538,6 +688,13 @@ class TernaryEquilibriumModel:
                 raise TernaryEquilibriumError("Initial continuation reverses or self-intersects the solubility branch")
             return continued
         if parameter > 1.0:
+            if self._plait_closure_parameter is None:
+                upper = self._measured_correspondence_upper()
+                if parameter > upper:
+                    raise TernaryEquilibriumError(
+                        "Requested continuation exceeds measured binodal correspondence"
+                    )
+                return self._mapped_correspondence_composition(BinodalBranch(branch), parameter)
             if self._plait_closure_parameter is not None:
                 if parameter > self._plait_closure_parameter + ROOT_PARAMETER_SNAP_TOL:
                     raise TernaryEquilibriumError("Continuation cannot pass the plait point")
@@ -561,6 +718,164 @@ class TernaryEquilibriumModel:
         curve = self._branches[BinodalBranch(branch)]
         branch_parameter = float(self._branch_parameters[BinodalBranch(branch)](parameter))
         return self._branch_composition(BinodalBranch(branch), branch_parameter)
+
+    def _mapped_correspondence_composition(
+        self, branch: BinodalBranch, parameter: float
+    ) -> TernaryComposition:
+        branch_parameter = float(self._branch_parameters[branch](parameter))
+        if not 0.0 <= branch_parameter <= 1.0:
+            raise TernaryEquilibriumError("Mapped continuation is outside measured binodal")
+        return self._branch_composition(branch, branch_parameter)
+
+    def _measured_correspondence_is_valid(self, parameter: float) -> bool:
+        if parameter <= 1.0:
+            return True
+        domain_span = self.parameter_values[-1] - self.parameter_values[0]
+        if parameter > 1.0 + MAX_EXTRAPOLATION_SPANS_PER_SIDE * domain_span:
+            return False
+        for branch in BinodalBranch:
+            observations = tuple(
+                item.extract_parameter
+                if branch is BinodalBranch.EXTRACT
+                else item.raffinate_parameter
+                for item in self.system.tie_line_projection_audit
+            )
+            direction = 1.0 if observations[-1] > observations[-2] else -1.0
+            interpolator = self._branch_parameters[branch]
+            derivative = interpolator.derivative()
+            quadratic, linear, _ = map(float, derivative.c[:, -1])
+            derivative_points = [1.0, parameter]
+            if abs(quadratic) > np.finfo(float).eps:
+                critical = float(interpolator.x[-2]) - linear / (2.0 * quadratic)
+                if 1.0 < critical < parameter:
+                    derivative_points.append(critical)
+            if any(
+                direction * float(derivative(point)) < -PROJECTION_ROOT_INTERVAL_TOL
+                for point in derivative_points
+            ):
+                return False
+            mapped_endpoints = (float(interpolator(1.0)), float(interpolator(parameter)))
+            if any(not 0.0 <= value <= 1.0 for value in mapped_endpoints):
+                return False
+
+        seed_parameters = {1.0, float(parameter)}
+        for branch in BinodalBranch:
+            mapping = self._branch_parameters[branch]
+            seed_parameters.update(
+                float(value) for value in mapping.x if 1.0 < value < parameter
+            )
+            mapped_start, mapped_end = float(mapping(1.0)), float(mapping(parameter))
+            branch_curve = self._branches[branch]
+            branch_knots = set(branch_curve.first.x) | set(branch_curve.second.x)
+            for mapped_node in branch_knots:
+                if min(mapped_start, mapped_end) < mapped_node < max(mapped_start, mapped_end):
+                    try:
+                        preimage = brentq(
+                            lambda value: float(mapping(value)) - float(mapped_node),
+                            1.0,
+                            parameter,
+                            xtol=1e-13,
+                        )
+                    except ValueError:
+                        continue
+                    seed_parameters.add(float(preimage))
+        try:
+            sample_parameters = _adaptive_parameter_samples(
+                tuple(
+                    lambda value, branch=branch: _xy(
+                        self._mapped_correspondence_composition(branch, value)
+                    )
+                    for branch in BinodalBranch
+                ),
+                tuple(seed_parameters),
+                tolerance=_MEASURED_GEOMETRY_TOL,
+                max_nodes=_MEASURED_GEOMETRY_MAX_NODES,
+                max_depth=24,
+            )
+        except TernaryEquilibriumError:
+            return False
+        try:
+            compositions = {
+                branch: tuple(
+                    self._mapped_correspondence_composition(branch, float(value))
+                    for value in sample_parameters
+                )
+                for branch in BinodalBranch
+            }
+        except TernaryEquilibriumError:
+            return False
+
+        tie_segments = tuple(
+            (_xy(extract), _xy(raffinate))
+            for extract, raffinate in zip(
+                compositions[BinodalBranch.EXTRACT],
+                compositions[BinodalBranch.RAFFINATE],
+                strict=True,
+            )
+        )
+        if _segments_cross_filtered(
+            tie_segments,
+            tie_segments,
+            pair_filter=lambda first, second: first < second,
+        ):
+            return False
+        base_tie_segments = tuple(
+            (
+                self._base_branch_paths[BinodalBranch.EXTRACT][index],
+                self._base_branch_paths[BinodalBranch.RAFFINATE][index],
+            )
+            for index in range(len(self._base_branch_paths[BinodalBranch.EXTRACT]))
+        )
+        if _segments_cross_filtered(
+            tie_segments,
+            base_tie_segments,
+            pair_filter=lambda _extension, base: base < len(base_tie_segments) - 3,
+        ):
+            return False
+        for branch in BinodalBranch:
+            path = tuple(_xy(point) for point in compositions[branch])
+            segments = tuple(zip(path, path[1:]))
+            if _segments_cross_filtered(
+                segments,
+                segments,
+                pair_filter=lambda first, second: second >= first + 2,
+            ):
+                return False
+            other = BinodalBranch.RAFFINATE if branch is BinodalBranch.EXTRACT else BinodalBranch.EXTRACT
+            other_path = self._base_branch_paths[other]
+            terminal_index = 0 if branch is BinodalBranch.RAFFINATE else len(other_path) - 1
+            other_segments = tuple(zip(other_path, other_path[1:]))
+            if _segments_cross_filtered(
+                segments,
+                other_segments,
+                pair_filter=lambda _segment, index: abs(index - terminal_index) > 3,
+            ):
+                return False
+        return True
+
+    def _measured_correspondence_upper(self) -> float:
+        if self._measured_correspondence_upper_cache is not None:
+            return self._measured_correspondence_upper_cache
+        domain_span = self.parameter_values[-1] - self.parameter_values[0]
+        upper = 1.0 + MAX_EXTRAPOLATION_SPANS_PER_SIDE * domain_span
+        lower_valid = 1.0
+        for index in range(1, 9):
+            candidate = 1.0 + (upper - 1.0) * index / 8.0
+            if not self._measured_correspondence_is_valid(candidate):
+                low, high = lower_valid, candidate
+                while high - low > ROOT_PARAMETER_WIDTH_TOL:
+                    middle = (low + high) / 2.0
+                    if middle in (low, high):
+                        break
+                    if self._measured_correspondence_is_valid(middle):
+                        low = middle
+                    else:
+                        high = middle
+                self._measured_correspondence_upper_cache = low
+                return low
+            lower_valid = candidate
+        self._measured_correspondence_upper_cache = lower_valid
+        return lower_valid
 
     def _branch_composition(self, branch: BinodalBranch, parameter: float) -> TernaryComposition:
         curve = self._branches[branch]
@@ -733,14 +1048,97 @@ class TernaryEquilibriumModel:
     ) -> TernaryComposition:
         return self._composition(BinodalBranch(branch), parameter)
 
+    def cartesian_polynomial_spans(
+        self, branch: BinodalBranch
+    ) -> tuple[CartesianPolynomialSpan, ...]:
+        """Expose exact local polynomial pieces of the existing branch interpolants."""
+        branch = BinodalBranch(branch)
+        lower = self._extrapolation_lower(branch)
+        upper = self._extrapolation_upper(branch)
+        mapping = self._branch_parameters[branch]
+        curve = self._branches[branch]
+        spans = []
+
+        def append_mapped_region(start: float, end: float) -> None:
+            if end <= start:
+                return
+            knots = tuple(sorted(set(curve.first.x) | set(curve.second.x)))
+            cuts = _preimage_breaks(mapping, start, end, knots)
+            for left, right in zip(cuts, cuts[1:]):
+                probe = (left + right) / 2.0
+                q = _poly_in_z(mapping, left, right, probe)
+                q_probe = float(mapping(probe))
+                first_outer, first_origin = _outer_local_coefficients(curve.first, q_probe)
+                second_outer, second_origin = _outer_local_coefficients(curve.second, q_probe)
+                first_q = q - Polynomial((first_origin,))
+                second_q = q - Polynomial((second_origin,))
+                first_local = compose_local_polynomials(first_outer, tuple(first_q.coef))
+                second_local = compose_local_polynomials(second_outer, tuple(second_q.coef))
+                x, y = _cartesian_coefficients(Polynomial(first_local), Polynomial(second_local))
+                origin = TieLineOrigin.EXTRAPOLATED if probe < 0.0 or probe > 1.0 else TieLineOrigin.INTERPOLATED
+                spans.append(CartesianPolynomialSpan(left, right, x, y, origin))
+
+        regular_end = upper
+        if self._plait_closure_parameter is not None:
+            regular_end = min(upper, 1.0)
+        if lower < regular_end:
+            append_mapped_region(lower, regular_end)
+
+        if upper > 1.0 and self._plait_closure_parameter is not None:
+            join = self._plait_branch_join_parameter
+            closure = min(upper, self._plait_closure_parameter)
+            if join is None:
+                raise TernaryEquilibriumError("Plait continuation join is unavailable")
+            start_q = float(mapping(1.0))
+            terminal_q = 1.0 if branch is BinodalBranch.EXTRACT else 0.0
+            bridge_end = min(join, closure)
+            if bridge_end > 1.0:
+                q0 = start_q
+                slope = (terminal_q - q0) / (join - 1.0) if join > 1.0 else 0.0
+                bridge_cuts = {1.0, bridge_end}
+                if slope != 0.0:
+                    knots = set(curve.first.x) | set(curve.second.x)
+                    for knot in knots:
+                        parameter = 1.0 + (float(knot) - q0) / slope
+                        if 1.0 < parameter < bridge_end:
+                            bridge_cuts.add(parameter)
+                sorted_bridge_cuts = sorted(bridge_cuts)
+                for left, right in zip(sorted_bridge_cuts, sorted_bridge_cuts[1:]):
+                    if right <= left:
+                        continue
+                    q_left = q0 + slope * (left - 1.0)
+                    q = Polynomial((q_left, slope * (right - left)))
+                    q_probe = q0 + slope * ((left + right) / 2.0 - 1.0)
+                    first_outer, first_origin = _outer_local_coefficients(curve.first, q_probe)
+                    second_outer, second_origin = _outer_local_coefficients(curve.second, q_probe)
+                    first_local = compose_local_polynomials(
+                        first_outer, tuple((q - Polynomial((first_origin,))).coef)
+                    )
+                    second_local = compose_local_polynomials(
+                        second_outer, tuple((q - Polynomial((second_origin,))).coef)
+                    )
+                    x, y = _cartesian_coefficients(Polynomial(first_local), Polynomial(second_local))
+                    spans.append(CartesianPolynomialSpan(left, right, x, y, TieLineOrigin.EXTRAPOLATED))
+            if closure > max(join, 1.0):
+                start = self._branch_composition(branch, 1.0 if branch is BinodalBranch.EXTRACT else 0.0)
+                end = self.system.plait_point.composition
+                continuation_fraction = (closure - join) / (self._plait_closure_parameter - join)
+                first = Polynomial((start.a, continuation_fraction * (end.a - start.a)))
+                second = Polynomial((start.b, continuation_fraction * (end.b - start.b)))
+                x, y = _cartesian_coefficients(first, second)
+                spans.append(CartesianPolynomialSpan(max(join, 1.0), closure, x, y, TieLineOrigin.EXTRAPOLATED))
+
+        return tuple(spans)
+
     def _extrapolation_upper(self, branch: BinodalBranch) -> float:
         branch = BinodalBranch(branch)
         cache_key = (branch, "upper")
         if cache_key in self._endpoint_bounds_cache:
             return self._endpoint_bounds_cache[cache_key]
         if not self._plait_reliable:
-            self._endpoint_bounds_cache[cache_key] = 1.0
-            return 1.0
+            upper = self._measured_correspondence_upper()
+            self._endpoint_bounds_cache[cache_key] = upper
+            return upper
         if self._explicit_plait_closure:
             upper = max(1.0, self._plait_closure_parameter - 0.05 * (self._plait_closure_parameter - 1.0))
             self._endpoint_bounds_cache[cache_key] = upper

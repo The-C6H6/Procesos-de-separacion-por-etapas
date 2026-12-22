@@ -176,7 +176,7 @@ def test_hidden_hunter_nash_steps_keep_initial_constructions_but_hide_stage_line
     data = build_hunter_nash_chart_data(model.system, result, options)
 
     essential_labels = {line.label for line in data.operating_lines}
-    assert len(essential_labels) == 3
+    assert len(essential_labels) == 6
     assert data.equilibrium_lines == ()
     _, figure = capture_render(monkeypatch, data, options)
     rendered_labels = {line.get_gid() for line in figure.axes[0].lines}
@@ -280,3 +280,30 @@ def test_figure_is_closed_after_success_and_failure(monkeypatch):
     with pytest.raises(RuntimeError, match="save failed"):
         render_ternary_chart(chart_data(), DiagramOptions(), dpi=80)
     assert closed and not pyplot.fignum_exists(closed[-1].number)
+
+
+def test_renderer_expands_equal_aspect_bounds_for_external_points_and_shows_arrow_auxiliary_legend(monkeypatch):
+    data = replace(
+        chart_data(),
+        process_points=(ChartPoint("P (diferencia)", CartesianPoint(2.45, -0.22), "difference"),),
+        auxiliary_lines=(ChartLine("S–R_N–P", TernaryComposition(0, 0, 1), CartesianPoint(2.45, -0.22), auxiliary=True, arrow=True),),
+    )
+    _, figure = capture_render(monkeypatch, data, DiagramOptions())
+    axis = figure.axes[0]
+    assert axis.get_xlim()[1] > 2.45
+    assert axis.get_ylim()[0] < -0.22
+    assert axis.get_aspect() == 1.0
+    assert axis.patches
+    legend = figure.legends[0]
+    assert not legend.get_window_extent().overlaps(axis.get_window_extent())
+    assert len(legend.get_texts()) <= 8
+    assert any(item.get_gid() == "point_difference" for item in axis.collections)
+
+
+def test_difference_point_marker_is_semantic_and_survives_hidden_labels(monkeypatch):
+    data = replace(chart_data(), process_points=(ChartPoint(None, CartesianPoint(2.4, 0.3), "difference"),))
+    _, figure = capture_render(monkeypatch, data, DiagramOptions(show_labels=False))
+    axis = figure.axes[0]
+    marker = next(item for item in axis.collections if item.get_gid() == "point_difference")
+    assert marker.get_paths()[0].vertices.shape[0] == 5
+    assert not any(text.get_text() == "P" for text in axis.texts)

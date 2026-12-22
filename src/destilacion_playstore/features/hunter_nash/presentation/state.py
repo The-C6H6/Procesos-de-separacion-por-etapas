@@ -10,6 +10,13 @@ class ExtractionMode(StrEnum):
     HUNTER_NASH = "hunter_nash"
 
 
+class DiagramView(StrEnum):
+    BALANCED = "balanced"
+    CONSTRUCTION = "construction"
+    FEED_CANDIDATE = "feed_candidate"
+    EQUILIBRIUM = "equilibrium"
+
+
 @dataclass(frozen=True, slots=True)
 class DiagramOptions:
     show_grid: bool = False
@@ -17,6 +24,7 @@ class DiagramOptions:
     show_tie_lines: bool = False
     show_labels: bool = True
     show_hunter_nash: bool = True
+    view: DiagramView = DiagramView.BALANCED
 
 
 @dataclass(frozen=True, slots=True)
